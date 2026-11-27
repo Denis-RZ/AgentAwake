@@ -18,9 +18,13 @@ AgentAwake is a free, open-source Windows 11 tray app that prevents idle sleep d
 3. For Codex, open `/hooks` in a local Codex CLI and review the AgentAwake commands if prompted. Start a new agent session to load the hooks. [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks)
 4. Look for AgentAwake near the Windows clock. If Windows hides the icon, open the **^** tray overflow menu.
 
+![AgentAwake Setup with separate Codex, Claude Code, and sign-in options](docs/screenshots/setup-english.jpg)
+
 AgentAwake and its installer follow the Windows display language. English, Russian, Simplified Chinese, and Traditional Chinese are supported, with English as the fallback.
 
 ## Tray controls
+
+![AgentAwake tray menu showing Sleep allowed and sign-in, display, and sleep controls](docs/screenshots/tray-menu-english.png)
 
 | Icon | Meaning |
 | --- | --- |
