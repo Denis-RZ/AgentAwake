@@ -38,5 +38,33 @@ foreach ($name in 'Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDes
 }
 
 
+$translationFolder = Join-Path $root 'artifacts/installer-languages'
+$translationSource = 'https://raw.githubusercontent.com/jrsoftware/issrc/dfb8c9d5c9926413190ab68923bcd9eecbe448b4/Files/Languages'
+$translations = @{
+    'ChineseSimplified.isl'  = 'E0B0B350E2245F3C5E65586DFE43D574F6E7F06F2261149ABA284954B3FC9A8D'
+    'ChineseTraditional.isl' = '031684FC769259291FD563338B5ABE20B7753C88AB5A2976B83A80788DEB8455'
+}
+New-Item -ItemType Directory -Path $translationFolder -Force | Out-Null
+foreach ($name in $translations.Keys) {
+    $file = Join-Path $translationFolder $name
+    if ((Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file).Hash -eq $translations[$name]) {
+        continue
+    }
+
+    $download = $file + '.' + [Guid]::NewGuid().ToString('N') + '.download'
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "$translationSource/$name" -OutFile $download
+        if ((Get-FileHash -LiteralPath $download).Hash -ne $translations[$name]) {
+            throw "Inno Setup translation checksum mismatch for $name."
+        }
+        Move-Item -LiteralPath $download -Destination $file -Force
+    }
+    finally {
+        if (Test-Path -LiteralPath $download) {
+            Remove-Item -LiteralPath $download
+        }
+    }
+}
+
 & $ISCC "/DAppVersion=$version" (Join-Path $PSScriptRoot 'AgentAwake.iss')
 exit $LASTEXITCODE

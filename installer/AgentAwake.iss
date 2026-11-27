@@ -1,5 +1,5 @@
 ﻿#ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 
 [Setup]
@@ -20,24 +20,44 @@ UninstallDisplayIcon={app}\AgentAwake.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+LanguageDetectionMethod=uilanguage
+ShowLanguageDialog=no
+UsePreviousLanguage=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "chinesesimplified"; MessagesFile: "..\artifacts\installer-languages\ChineseSimplified.isl"
+Name: "chinesetraditional"; MessagesFile: "..\artifacts\installer-languages\ChineseTraditional.isl"
 
 [CustomMessages]
 english.CodexTask=Install hooks for Codex
-russian.CodexTask=Установить хуки для Codex
 english.ClaudeTask=Install hooks for Claude Code
-russian.ClaudeTask=Установить хуки для Claude Code
 english.AutoStartTask=Start AgentAwake when you sign in to Windows
-russian.AutoStartTask=Запускать AgentAwake при входе в Windows
 english.ConfigError=AgentAwake could not update your settings. See:
-russian.ConfigError=AgentAwake не удалось обновить настройки. Журнал:
 english.StopError=Close the running AgentAwake from the tray and try again.
-russian.StopError=Закройте AgentAwake через значок в трее и повторите попытку.
 english.TrustNotice=If Codex asks you to review new hooks, open /hooks in the Codex CLI and trust the AgentAwake commands.
+
+russian.CodexTask=Установить хуки для Codex
+russian.ClaudeTask=Установить хуки для Claude Code
+russian.AutoStartTask=Запускать AgentAwake при входе в Windows
+russian.ConfigError=AgentAwake не удалось обновить настройки. Файл журнала
+russian.StopError=Закройте AgentAwake через значок в трее и повторите попытку.
 russian.TrustNotice=Если Codex запросит проверку новых хуков, откройте /hooks в Codex CLI и подтвердите команды AgentAwake.
+
+chinesesimplified.CodexTask=安装 Codex 钩子
+chinesesimplified.ClaudeTask=安装 Claude Code 钩子
+chinesesimplified.AutoStartTask=登录 Windows 时启动 AgentAwake
+chinesesimplified.ConfigError=AgentAwake 无法更新设置。日志文件
+chinesesimplified.StopError=请通过系统托盘退出 AgentAwake，然后重试。
+chinesesimplified.TrustNotice=如果 Codex 要求审核新钩子，请在 Codex CLI 中打开 /hooks 并信任 AgentAwake 的命令。
+
+chinesetraditional.CodexTask=安裝 Codex 掛鉤
+chinesetraditional.ClaudeTask=安裝 Claude Code 掛鉤
+chinesetraditional.AutoStartTask=登入 Windows 時啟動 AgentAwake
+chinesetraditional.ConfigError=AgentAwake 無法更新設定。記錄檔
+chinesetraditional.StopError=請從系統匣結束 AgentAwake，然後再試一次。
+chinesetraditional.TrustNotice=如果 Codex 要求檢閱新的掛鉤，請在 Codex CLI 中開啟 /hooks 並信任 AgentAwake 的命令。
 
 [Tasks]
 Name: "codex"; Description: "{cm:CodexTask}"
@@ -64,6 +84,11 @@ var
 begin
   Result := Exec(ExpandConstant('{app}\AgentAwake.exe'), Args, ExpandConstant('{app}'),
     SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
+end;
+
+procedure InitializeWizard();
+begin
+  Log('AgentAwake display language: ' + ActiveLanguage);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

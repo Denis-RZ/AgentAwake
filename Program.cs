@@ -20,7 +20,7 @@ internal static class Program
             return 0;
 
         ApplicationConfiguration.Initialize();
-        using var app = new AwakeTray(pipeName);
+        using var app = new AwakeTray(pipeName, TrayLanguage.ForWindowsDisplayLanguage());
         Application.Run(app);
         return 0;
     }
@@ -28,9 +28,7 @@ internal static class Program
 
 internal sealed class AwakeTray : ApplicationContext
 {
-    private static readonly bool Russian = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru";
-    private static string Ui(string russian, string english) => Russian ? russian : english;
-
+    private readonly TrayLanguage text;
     private readonly string logPath = Path.Combine(AppContext.BaseDirectory, "activity.log");
     private readonly TimeSpan grace = ReadGrace();
     private readonly Dictionary<(string Agent, string Session), ActiveTurn> active = new();
@@ -44,19 +42,23 @@ internal sealed class AwakeTray : ApplicationContext
     private readonly Icon errorIcon = CreateTrayIcon(Color.FromArgb(193, 50, 55));
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem status = new() { Enabled = false };
-    private readonly ToolStripMenuItem display = new(Ui("Оставлять экран включённым", "Keep the display on")) { CheckOnClick = true };
-    private readonly ToolStripMenuItem autoStart = new(Ui("Автозапуск при входе", "Start at sign-in"));
-    private readonly ToolStripMenuItem allowSleep = new(Ui("Разрешить сон сейчас", "Allow sleep now"));
+    private readonly ToolStripMenuItem display;
+    private readonly ToolStripMenuItem autoStart;
+    private readonly ToolStripMenuItem allowSleep;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private long? finishedAt;
     private PowerRequest? request;
     private bool requestError;
 
-    public AwakeTray(string pipeName)
+    public AwakeTray(string pipeName, TrayLanguage text)
     {
+        this.text = text;
+        display = new ToolStripMenuItem(text.KeepDisplay) { CheckOnClick = true };
+        autoStart = new ToolStripMenuItem(text.AutoStart);
+        allowSleep = new ToolStripMenuItem(text.AllowSleep);
         _ = dispatch.Handle;
         menu.Items.AddRange([status, new ToolStripSeparator(), autoStart, display, allowSleep,
-            new ToolStripMenuItem(Ui("Выйти", "Exit"), null, (_, _) => ExitThread())]);
+            new ToolStripMenuItem(text.Exit, null, (_, _) => ExitThread())]);
         tray = new NotifyIcon { ContextMenuStrip = menu, Icon = idleIcon, Visible = true };
         menu.Opening += (_, _) => RefreshAutoStart();
         autoStart.Click += (_, _) => ToggleAutoStart();
@@ -91,7 +93,7 @@ internal sealed class AwakeTray : ApplicationContext
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
         {
             Log("Autostart change failed");
-            MessageBox.Show(Ui("Windows не разрешила изменить автозапуск.", "Windows could not change the startup entry."), "AgentAwake",
+            MessageBox.Show(text.AutoStartError, "AgentAwake",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -264,10 +266,10 @@ internal sealed class AwakeTray : ApplicationContext
             Log("Power request released");
         }
 
-        string state = requestError ? Ui("Ошибка запроса питания", "Power request failed")
-            : working ? $"{Ui("Агенты работают", "Agents working")} ({active.Count})"
-            : waiting ? $"{Ui("Ожидание", "Cooldown")} ({remaining:mm\\:ss})"
-            : Ui("Сон разрешён", "Sleep allowed");
+        string state = requestError ? text.PowerRequestError
+            : working ? $"{text.Working} ({active.Count})"
+            : waiting ? $"{text.Cooldown} ({remaining:mm\\:ss})"
+            : text.SleepAllowed;
         status.Text = state;
         tray.Text = $"AgentAwake — {state}";
         tray.Icon = requestError ? errorIcon : working ? workingIcon : waiting ? waitingIcon : idleIcon;
