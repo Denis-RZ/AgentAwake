@@ -1,0 +1,8 @@
+/app/
+/artifacts/
+/bin/
+/obj/
+/staged/
+.build-location
+*.log
+*.user
