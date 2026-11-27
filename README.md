@@ -2,7 +2,7 @@
 
 AgentAwake is a free, open-source Windows 11 tray app that prevents idle sleep during local **Claude Code** and **OpenAI Codex** tasks. Leave a long build, test run, or refactor running and step away. Once the last tracked agent finishes, AgentAwake waits 15 minutes, then lets Windows sleep according to your power plan.
 
-**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Русская версия](README.ru.md)
+**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)**
 
 ## Why use AgentAwake?
 
