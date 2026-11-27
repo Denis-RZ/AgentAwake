@@ -1,40 +1,58 @@
-# AgentAwake
+# AgentAwake — Keep Windows awake while Claude Code or Codex runs
 
-AgentAwake is a Windows tray app that prevents idle sleep while Claude Code or Codex is running a local turn. It listens to the agents’ lifecycle hooks and uses the Windows power request API. It releases the request 15 minutes after the last tracked turn finishes.
+AgentAwake is a free, open-source Windows 11 tray app that prevents idle sleep during local **Claude Code** and **OpenAI Codex** tasks. Leave a long build, test run, or refactor running and step away. Once the last tracked agent finishes, AgentAwake waits 15 minutes, then lets Windows sleep according to your power plan.
 
-## Install
+**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Русская версия](README.ru.md)
 
-1. Download and run the [latest Windows installer](https://github.com/Denis-RZ/AgentAwake/releases/latest). The x64 installer bundles the .NET Desktop runtime.
-2. Choose Claude Code, Codex, or both. The installer offers an optional sign-in startup entry.
-3. For Codex, open `/hooks` in a local Codex CLI and review and trust the AgentAwake commands if prompted. Start a new agent session to pick up the hooks.
+## Why use AgentAwake?
 
-The installer targets Windows 11 and installs for your current Windows user. Uninstall AgentAwake from **Settings → Apps → Installed apps**. Uninstall removes its own hook entries and startup entry, and preserves the local settings and activity log.
+- **Keep a coding session running when you step away.** A local agent can continue its work through the usual Windows idle timeout.
+- **Use Claude Code, Codex, or both.** The installer configures the agents you select and tracks their local sessions independently.
+- **See what is keeping your PC awake.** The tray icon shows active work, the cooldown, or when sleep is allowed. Its tooltip shows the remaining cooldown time.
+- **Keep your usual power settings.** AgentAwake listens to agent lifecycle hooks and uses a temporary Windows power request. It does not simulate keyboard or mouse input.
+
+## Install on Windows 11
+
+1. Download `AgentAwake-Setup-…-x64.exe` from [GitHub Releases](https://github.com/Denis-RZ/AgentAwake/releases/latest). The installer includes the .NET Desktop runtime and installs for the current Windows user.
+2. Select **Claude Code**, **Codex**, or both. Choose whether AgentAwake should start when you sign in to Windows.
+3. For Codex, open `/hooks` in a local Codex CLI and review the AgentAwake commands if prompted. Start a new agent session to load the hooks. [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks)
+4. Look for AgentAwake near the Windows clock. If Windows hides the icon, open the **^** tray overflow menu.
 
 ## Tray controls
 
-| Icon | State |
+| Icon | Meaning |
 | --- | --- |
-| Green | At least one tracked turn is active |
-| Amber | Waiting for the cooldown to expire |
-| Gray | Sleep is allowed |
+| Green | At least one tracked agent is working |
+| Amber | The cooldown is in progress |
+| Gray | Windows can sleep according to its power plan |
 | Red | Windows reported a power request error |
 
-Right-click the icon to manage startup, keep the display on, release the request immediately, or quit. If Windows puts the icon in the overflow menu, look under **^** next to the clock. To change the default 900-second cooldown, edit `settings.json` in the installation directory and restart AgentAwake.
+Right-click the tray icon to change sign-in startup, keep the display on, allow sleep immediately, or exit. To change the default 15-minute delay, edit `graceSeconds` in the installation directory's `settings.json` and restart AgentAwake.
 
-AgentAwake only watches local sessions with the installed hooks. It uses a same-user named pipe and stores event names, timestamps, and active-session counts in `activity.log`. Prompts and assistant responses are excluded from that log.
+## Common questions
 
-By default the display follows the Windows power plan. On a Modern Standby system, Windows limits system power requests on battery. A manual Sleep action or closing the lid can still put the computer to sleep. See [Microsoft’s power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest).
+### Do I need both Claude Code and Codex?
 
-## Build the installer
+One is enough. For example, if you use Claude Code on Windows, select only **Claude Code** during setup.
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [Inno Setup 6](https://jrsoftware.org/isinfo.php). From PowerShell, run:
+### Will AgentAwake keep my monitor on?
+
+By default, the display follows your Windows power plan. Choose **Keep the display on** in the tray menu when you need it. Windows limits system power requests on battery in Modern Standby. Closing the lid or manually selecting Sleep can still suspend the PC. [Microsoft power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
+
+### What does AgentAwake log?
+
+The app receives lifecycle events through a local, same-user named pipe. Its `activity.log` records timestamps, event names, and active session counts. Prompts and assistant replies are excluded.
+
+### How do I uninstall it?
+
+Open **Settings → Apps → Installed apps** in Windows and uninstall AgentAwake. The uninstaller removes its hook entries and startup entry while preserving other agent settings, along with the local AgentAwake settings and activity log.
+
+## Build from source
+
+Use the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [Inno Setup 6](https://jrsoftware.org/isinfo.php). Run the build script in PowerShell.
 
 ```powershell
 .\installer\Build-Installer.ps1 -ISCC 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-The installer is written to `artifacts/`.
-
-## License
-
-[MIT](LICENSE)
+The build writes the Windows installer to `artifacts/`. AgentAwake is licensed under [MIT](LICENSE).
