@@ -1,21 +1,14 @@
-# AgentAwake — Background Windows GUI testing for Codex and Claude Code
+# AgentAwake for Windows ? Background GUI testing for Codex and Claude Code
 
-[![Installer downloads](https://img.shields.io/github/downloads/Denis-RZ/AgentAwake/total?label=Installer%20downloads)](https://github.com/Denis-RZ/AgentAwake/releases)
+Test native Windows apps with **Codex or Claude Code** while you keep using your own mouse, keyboard, and windows. AgentAwake gives each MCP connection its own hidden desktop. It runs on **Windows 11 Home x64** and needs no Remote Desktop (RDP) setup.
 
-AgentAwake is a free, open-source Windows 11 tray app that lets Codex and Claude Code test local desktop apps while you keep working. An agent can launch a Windows executable on a hidden desktop, change a setting, click **Save**, and capture the result. For long builds and tests, AgentAwake can also prevent idle sleep until your agents finish.
+Launch your test executable, inspect its controls, change a setting, and capture the result. You can run two agent sessions in parallel on separate desktops.
 
-**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
+**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** ? [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
 
-![Export Settings test app after Codex saved the default export folder on a hidden Windows desktop](docs/screenshots/windows-gui-test.png)
+![AgentAwake launches Export Settings, sets a folder, invokes Save, and verifies the result on a hidden Windows desktop](docs/screenshots/background-gui-test.gif)
 
-*A WinForms smoke test through the Codex MCP connection. The test verified the saved export folder and captured the result.*
-
-## What AgentAwake does
-
-- **Tests local Windows apps in the background.** The local MCP server can launch an executable, inspect accessible controls, interact with them, and capture a PNG of the test window.
-- **Lets Codex and Claude Code work in parallel.** Each MCP connection gets its own hidden desktop. Use either agent on its own or connect both.
-- **Shows who is working.** Task-start notifications name the agent. The tray shows active agents, counts for multiple sessions, and open hidden desktops.
-- **Keeps Windows awake during tracked tasks.** AgentAwake uses Windows power requests and lets your power plan take over 15 minutes after the last tracked task ends.
+*Captured through the Codex MCP connection on Windows 11 Home. The demo uses only a sample WinForms app and test data.*
 
 ## Install on Windows 11
 
@@ -26,24 +19,7 @@ AgentAwake is a free, open-source Windows 11 tray app that lets Codex and Claude
 
 AgentAwake and its installer follow the Windows display language. English, Russian, Simplified Chinese, and Traditional Chinese are supported, with English as the fallback.
 
-## Tray controls
-
-![AgentAwake tray menu showing Claude Code and Codex active and two hidden desktops open](docs/screenshots/tray-parallel-agents.png)
-
-*Tray preview during a two-workspace test, with both agent activity states enabled for the demo.*
-
-| Icon | Meaning |
-| --- | --- |
-| Green | At least one tracked agent is working |
-| Amber | The cooldown is in progress |
-| Gray | Windows can sleep according to its power plan |
-| Red | Windows reported a power request error |
-
-Right-click the tray icon to change sign-in startup, keep the display on, allow sleep immediately, or exit. To change the default 15-minute delay, edit `graceSeconds` in the installation directory's `settings.json` and restart AgentAwake.
-
 ## Run desktop UI tests in the background
-
-AgentAwake also provides a local MCP server for Windows GUI testing. Codex and Claude Code can open a test executable on separate hidden Windows desktops while you keep your own desktop active. The AgentAwake tray menu shows how many hidden workspaces are open.
 
 Register the server with each client you use. The path below is the default installer location.
 
@@ -78,6 +54,33 @@ For the underlying workflow, use `desktop_launch` with the absolute path to your
 Each connection owns a Win32 desktop and a Windows job object for its app processes. Actions and captures require a window owned by that connection. The workspace runs under your Windows account, so its app processes have normal access to your files. It provides desktop separation for trusted local applications. Apps that require elevated privileges, physical keyboard or mouse input, or reuse an existing process on another desktop need a different test environment.
 
 Window capture depends on the application renderer. The tested WinForms window returned its full contents. In the tested WPF window, accessibility controls worked and the PNG contained a blank client area. Use control inspection to check the outcome in that case.
+
+## AgentAwake, Windows-MCP, and Anode
+
+| Tool | Where it runs | When it fits |
+| --- | --- | --- |
+| **AgentAwake for Windows** | Separate hidden Win32 desktop per MCP connection. Tested on Windows 11 Home x64. No RDP setup. | Smoke-test a local executable while you keep using your desktop. |
+| [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Controls the Windows desktop it runs on and uses a control gate for direct input and user takeover. | Automate the current desktop with a broader set of keyboard, mouse, and window tools. |
+| [Anode](https://github.com/skulitom/Anode) | Uses a separate Windows child session via loopback Remote Desktop. Its setup requires an edition with an RDP host, so Windows Home is unsupported. | Run background workflows that need a full interactive Windows session. |
+
+The comparison follows the projects' documented setup and input behavior. AgentAwake's hidden desktops share your Windows account and files.
+
+## Agent activity and sleep prevention
+
+AgentAwake can also keep Windows awake during tracked coding tasks. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. Windows can sleep according to your power plan 15 minutes after the last tracked task ends.
+
+![AgentAwake tray menu showing Claude Code and Codex active and two hidden desktops open](docs/screenshots/tray-parallel-agents.png)
+
+*Tray preview during a two-workspace test, with both agent activity states enabled for the demo.*
+
+| Icon | Meaning |
+| --- | --- |
+| Green | At least one tracked agent is working |
+| Amber | The cooldown is in progress |
+| Gray | Windows can sleep according to its power plan |
+| Red | Windows reported a power request error |
+
+Right-click the tray icon to change sign-in startup, keep the display on, allow sleep immediately, or exit. To change the default 15-minute delay, edit `graceSeconds` in the installation directory's `settings.json` and restart AgentAwake.
 
 ## Common questions
 
