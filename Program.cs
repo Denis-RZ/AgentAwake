@@ -210,8 +210,8 @@ internal sealed class AwakeTray : ApplicationContext
 
         if (notifyStart)
         {
-            string agentName = signal.Agent == "claude" ? "Claude Code" : "Codex";
-            tray.ShowBalloonTip(0, "AgentAwake", string.Format(text.TaskStarted, agentName), ToolTipIcon.Info);
+            string message = string.Format(text.TaskStarted, AgentName(signal.Agent));
+            tray.ShowBalloonTip(0, "AgentAwake", message, ToolTipIcon.Info);
             Log($"{signal.Agent} task-start notification requested");
         }
     }
@@ -275,15 +275,31 @@ internal sealed class AwakeTray : ApplicationContext
             Log("Power request released");
         }
 
-        string state = requestError ? text.PowerRequestError
-            : working ? $"{text.Working} ({active.Count})"
+        string state = working ? WorkingStatus()
             : waiting ? $"{text.Cooldown} ({remaining:mm\\:ss})"
             : text.SleepAllowed;
+        if (requestError)
+            state = working ? $"{state} | {text.PowerRequestError}" : text.PowerRequestError;
         status.Text = state;
         tray.Text = $"AgentAwake — {state}";
         tray.Icon = requestError ? errorIcon : working ? workingIcon : waiting ? waitingIcon : idleIcon;
         allowSleep.Enabled = wanted;
     }
+
+    private string WorkingStatus()
+    {
+        var agents = active.Keys.GroupBy(key => key.Agent)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                string name = AgentName(group.Key);
+                int count = group.Count();
+                return count == 1 ? name : $"{name} ({count})";
+            });
+        return $"{text.Working} — {string.Join(" + ", agents)}";
+    }
+
+    private static string AgentName(string agent) => agent == "claude" ? "Claude Code" : "Codex";
 
     private void Log(string message)
     {
