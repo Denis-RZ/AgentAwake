@@ -60,6 +60,7 @@ internal sealed class AwakeTray : ApplicationContext
         menu.Items.AddRange([status, new ToolStripSeparator(), autoStart, display, allowSleep,
             new ToolStripMenuItem(text.Exit, null, (_, _) => ExitThread())]);
         tray = new NotifyIcon { ContextMenuStrip = menu, Icon = idleIcon, Visible = true };
+        tray.BalloonTipShown += (_, _) => Log("Windows displayed a task-start notification");
         menu.Opening += (_, _) => RefreshAutoStart();
         autoStart.Click += (_, _) => ToggleAutoStart();
         display.CheckedChanged += (_, _) => RefreshState();
@@ -190,10 +191,11 @@ internal sealed class AwakeTray : ApplicationContext
     private void ApplySignal(HookSignal signal, Process? owner)
     {
         var key = (signal.Agent, signal.Session);
+        bool notifyStart = false;
         if (signal.Event == "UserPromptSubmit")
         {
-            if (active.Remove(key, out var previous))
-                previous.Owner?.Dispose();
+            notifyStart = !active.TryGetValue(key, out var previous) || previous.Id != signal.Turn;
+            previous?.Owner?.Dispose();
             active[key] = new ActiveTurn(signal.Turn, owner);
             finishedAt = null;
         }
@@ -205,6 +207,13 @@ internal sealed class AwakeTray : ApplicationContext
 
         Log($"{signal.Agent} {signal.Event}, active={active.Count}");
         RefreshState();
+
+        if (notifyStart)
+        {
+            string agentName = signal.Agent == "claude" ? "Claude Code" : "Codex";
+            tray.ShowBalloonTip(0, "AgentAwake", string.Format(text.TaskStarted, agentName), ToolTipIcon.Info);
+            Log($"{signal.Agent} task-start notification requested");
+        }
     }
 
     private void RemoveTurn((string Agent, string Session) key)

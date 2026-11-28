@@ -8,7 +8,7 @@ AgentAwake is a free, open-source Windows 11 tray app that prevents idle sleep d
 
 - **Keep a coding session running when you step away.** A local agent can continue its work through the usual Windows idle timeout.
 - **Use Claude Code, Codex, or both.** The installer configures the agents you select and tracks their local sessions independently.
-- **See what is keeping your PC awake.** The tray icon shows active work, the cooldown, or when sleep is allowed. Its tooltip shows the remaining cooldown time.
+- **Know when an agent starts.** A Windows notification names Claude Code or Codex when it starts a task. The tray icon shows active work or the remaining cooldown.
 - **Keep your usual power settings.** AgentAwake listens to agent lifecycle hooks and uses a temporary Windows power request. It does not simulate keyboard or mouse input.
 
 ## Install on Windows 11
@@ -47,7 +47,7 @@ By default, the display follows your Windows power plan. Choose **Keep the displ
 
 ### What does AgentAwake log?
 
-The app receives lifecycle events through a local, same-user named pipe. Its `activity.log` records timestamps, event names, and active session counts. Prompts and assistant replies are excluded.
+The app receives lifecycle events through a local, same-user named pipe. Its `activity.log` records timestamps, event names, active session counts, and notification activity. A start notification includes the agent name. Prompts and assistant replies are excluded.
 
 ### How do I uninstall it?
 

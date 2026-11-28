@@ -10,7 +10,8 @@ internal sealed record TrayLanguage(
     string PowerRequestError,
     string Working,
     string Cooldown,
-    string SleepAllowed)
+    string SleepAllowed,
+    string TaskStarted)
 {
     private static readonly TrayLanguage English = new(
         KeepDisplay: "Keep the display on",
@@ -21,7 +22,8 @@ internal sealed record TrayLanguage(
         PowerRequestError: "Power request failed",
         Working: "Agents working",
         Cooldown: "Cooldown",
-        SleepAllowed: "Sleep allowed");
+        SleepAllowed: "Sleep allowed",
+        TaskStarted: "{0} started a task.");
 
     private static readonly TrayLanguage Russian = new(
         KeepDisplay: "Оставлять экран включённым",
@@ -32,7 +34,8 @@ internal sealed record TrayLanguage(
         PowerRequestError: "Ошибка запроса питания",
         Working: "Агенты работают",
         Cooldown: "До разрешения сна",
-        SleepAllowed: "Сон разрешён");
+        SleepAllowed: "Сон разрешён",
+        TaskStarted: "{0} начал задачу.");
 
     private static readonly TrayLanguage ChineseSimplified = new(
         KeepDisplay: "保持屏幕常亮",
@@ -43,7 +46,8 @@ internal sealed record TrayLanguage(
         PowerRequestError: "电源请求失败",
         Working: "代理正在运行",
         Cooldown: "距离允许睡眠",
-        SleepAllowed: "已允许睡眠");
+        SleepAllowed: "已允许睡眠",
+        TaskStarted: "{0} 开始了一项任务。");
 
     private static readonly TrayLanguage ChineseTraditional = new(
         KeepDisplay: "保持螢幕開啟",
@@ -54,7 +58,8 @@ internal sealed record TrayLanguage(
         PowerRequestError: "電源要求失敗",
         Working: "代理程式執行中",
         Cooldown: "距離允許睡眠",
-        SleepAllowed: "已允許睡眠");
+        SleepAllowed: "已允許睡眠",
+        TaskStarted: "{0} 開始了一項工作。");
 
     public static TrayLanguage ForWindowsDisplayLanguage()
     {
