@@ -1,3 +1,4 @@
+using System.IO;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
@@ -10,6 +11,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--desktop-mcp", "claude" or "codex"])
+            return DesktopMcp.Run(args[1]);
         if (args.Length > 0)
             return AgentSetup.Run(args);
 
@@ -42,6 +45,7 @@ internal sealed class AwakeTray : ApplicationContext
     private readonly Icon errorIcon = CreateTrayIcon(Color.FromArgb(193, 50, 55));
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem status = new() { Enabled = false };
+    private readonly ToolStripMenuItem desktops = new() { Enabled = false, Visible = false };
     private readonly ToolStripMenuItem display;
     private readonly ToolStripMenuItem autoStart;
     private readonly ToolStripMenuItem allowSleep;
@@ -57,11 +61,17 @@ internal sealed class AwakeTray : ApplicationContext
         autoStart = new ToolStripMenuItem(text.AutoStart);
         allowSleep = new ToolStripMenuItem(text.AllowSleep);
         _ = dispatch.Handle;
-        menu.Items.AddRange([status, new ToolStripSeparator(), autoStart, display, allowSleep,
+        menu.Items.AddRange([status, desktops, new ToolStripSeparator(), autoStart, display, allowSleep,
             new ToolStripMenuItem(text.Exit, null, (_, _) => ExitThread())]);
         tray = new NotifyIcon { ContextMenuStrip = menu, Icon = idleIcon, Visible = true };
         tray.BalloonTipShown += (_, _) => Log("Windows displayed a task-start notification");
-        menu.Opening += (_, _) => RefreshAutoStart();
+        menu.Opening += (_, _) =>
+        {
+            RefreshAutoStart();
+            int count = HiddenWorkspace.CountActiveDesktops();
+            desktops.Visible = count > 0;
+            desktops.Text = string.Format(text.HiddenDesktops, count);
+        };
         autoStart.Click += (_, _) => ToggleAutoStart();
         display.CheckedChanged += (_, _) => RefreshState();
         allowSleep.Click += (_, _) =>

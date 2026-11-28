@@ -11,7 +11,8 @@ internal sealed record TrayLanguage(
     string Working,
     string Cooldown,
     string SleepAllowed,
-    string TaskStarted)
+    string TaskStarted,
+    string HiddenDesktops)
 {
     private static readonly TrayLanguage English = new(
         KeepDisplay: "Keep the display on",
@@ -23,7 +24,8 @@ internal sealed record TrayLanguage(
         Working: "Agents working",
         Cooldown: "Cooldown",
         SleepAllowed: "Sleep allowed",
-        TaskStarted: "{0} started a task.");
+        TaskStarted: "{0} started a task.",
+        HiddenDesktops: "Hidden desktops ({0})");
 
     private static readonly TrayLanguage Russian = new(
         KeepDisplay: "Оставлять экран включённым",
@@ -35,7 +37,8 @@ internal sealed record TrayLanguage(
         Working: "Агенты работают",
         Cooldown: "До разрешения сна",
         SleepAllowed: "Сон разрешён",
-        TaskStarted: "{0} начал задачу.");
+        TaskStarted: "{0} начал задачу.",
+        HiddenDesktops: "Скрытые рабочие столы ({0})");
 
     private static readonly TrayLanguage ChineseSimplified = new(
         KeepDisplay: "保持屏幕常亮",
@@ -47,7 +50,8 @@ internal sealed record TrayLanguage(
         Working: "代理正在运行",
         Cooldown: "距离允许睡眠",
         SleepAllowed: "已允许睡眠",
-        TaskStarted: "{0} 开始了一项任务。");
+        TaskStarted: "{0} 开始了一项任务。",
+        HiddenDesktops: "隐藏桌面（{0}）");
 
     private static readonly TrayLanguage ChineseTraditional = new(
         KeepDisplay: "保持螢幕開啟",
@@ -59,7 +63,8 @@ internal sealed record TrayLanguage(
         Working: "代理程式執行中",
         Cooldown: "距離允許睡眠",
         SleepAllowed: "已允許睡眠",
-        TaskStarted: "{0} 開始了一項工作。");
+        TaskStarted: "{0} 開始了一項工作。",
+        HiddenDesktops: "隱藏桌面（{0}）");
 
     public static TrayLanguage ForWindowsDisplayLanguage()
     {
