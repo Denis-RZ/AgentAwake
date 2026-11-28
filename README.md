@@ -1,5 +1,7 @@
 # AgentAwake — Background Windows GUI testing for Codex and Claude Code
 
+[![Installer downloads](https://img.shields.io/github/downloads/Denis-RZ/AgentAwake/total?label=Installer%20downloads)](https://github.com/Denis-RZ/AgentAwake/releases)
+
 AgentAwake is a free, open-source Windows 11 tray app that lets Codex and Claude Code test local desktop apps while you keep working. An agent can launch a Windows executable on a hidden desktop, change a setting, click **Save**, and capture the result. For long builds and tests, AgentAwake can also prevent idle sleep until your agents finish.
 
 **[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
