@@ -1,10 +1,10 @@
-# AgentAwake for Windows ? Background GUI testing for Codex and Claude Code
+# AgentAwake for Windows — Background GUI testing for Codex and Claude Code
 
 Test native Windows apps with **Codex or Claude Code** while you keep using your own mouse, keyboard, and windows. AgentAwake gives each MCP connection its own hidden desktop. It runs on **Windows 11 Home x64** and needs no Remote Desktop (RDP) setup.
 
 Launch your test executable, inspect its controls, change a setting, and capture the result. You can run two agent sessions in parallel on separate desktops.
 
-**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** ? [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
+**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
 
 ![AgentAwake launches Export Settings, sets a folder, invokes Save, and verifies the result on a hidden Windows desktop](docs/screenshots/background-gui-test.gif)
 
