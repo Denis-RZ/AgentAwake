@@ -33,8 +33,11 @@ internal sealed class AwakeTray : ApplicationContext
 {
     private readonly TrayLanguage text;
     private readonly string logPath = Path.Combine(AppContext.BaseDirectory, "activity.log");
+    private readonly object logLock = new();
     private readonly TimeSpan grace = ReadGrace();
-    private readonly Dictionary<(string Agent, string Session), ActiveTurn> active = new();
+    private readonly Dictionary<(string Agent, string Session, string? Subagent), ActiveTurn> active = new();
+    private readonly Dictionary<(string Agent, string Session), SessionNote> notes = new();
+    private readonly Dictionary<string, DateTime> lastHookEvents = new();
     private readonly CancellationTokenSource shutdown = new();
     private readonly Control dispatch = new();
     private readonly DisplayMonitor monitor;
@@ -46,6 +49,10 @@ internal sealed class AwakeTray : ApplicationContext
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem status = new() { Enabled = false };
     private readonly ToolStripMenuItem desktops = new() { Enabled = false, Visible = false };
+    private readonly ToolStripMenuItem agents;
+    private readonly ToolStripMenuItem hookStatus;
+    private readonly Bitmap workingDot;
+    private readonly Bitmap idleDot;
     private readonly ToolStripMenuItem display;
     private readonly ToolStripMenuItem autoStart;
     private readonly ToolStripMenuItem allowSleep;
@@ -60,13 +67,19 @@ internal sealed class AwakeTray : ApplicationContext
         display = new ToolStripMenuItem(text.KeepDisplay) { CheckOnClick = true };
         autoStart = new ToolStripMenuItem(text.AutoStart);
         allowSleep = new ToolStripMenuItem(text.AllowSleep);
+        agents = new ToolStripMenuItem(text.Agents);
+        hookStatus = new ToolStripMenuItem(text.HookStatus);
+        workingDot = workingIcon.ToBitmap();
+        idleDot = idleIcon.ToBitmap();
         _ = dispatch.Handle;
-        menu.Items.AddRange([status, desktops, new ToolStripSeparator(), autoStart, display, allowSleep,
+        menu.Items.AddRange([status, agents, hookStatus, desktops, new ToolStripSeparator(), autoStart, display, allowSleep,
             new ToolStripMenuItem(text.Exit, null, (_, _) => ExitThread())]);
         tray = new NotifyIcon { ContextMenuStrip = menu, Icon = idleIcon, Visible = true };
         tray.BalloonTipShown += (_, _) => Log("Windows displayed a task-start notification");
         menu.Opening += (_, _) =>
         {
+            BuildAgentsMenu();
+            RefreshHookStatus();
             RefreshAutoStart();
             int count = HiddenWorkspace.CountActiveDesktops();
             desktops.Visible = count > 0;
@@ -92,6 +105,18 @@ internal sealed class AwakeTray : ApplicationContext
     }
 
     private void RefreshAutoStart() => autoStart.Checked = AgentSetup.IsAutoStartEnabled();
+
+    private void RefreshHookStatus()
+    {
+        foreach (var item in hookStatus.DropDownItems.Cast<ToolStripItem>().ToArray())
+            item.Dispose();
+        foreach (string agent in new[] { "codex", "claude" })
+        {
+            string state = lastHookEvents.TryGetValue(agent, out var received)
+                ? received.ToString("g") : text.NoHookEvents;
+            hookStatus.DropDownItems.Add(Info($"{AgentName(agent)} — {state}"));
+        }
+    }
 
     private void ToggleAutoStart()
     {
@@ -171,13 +196,19 @@ internal sealed class AwakeTray : ApplicationContext
                 timeout.CancelAfter(TimeSpan.FromSeconds(2));
                 using var reader = new StreamReader(server, leaveOpen: true);
                 var line = await reader.ReadLineAsync(timeout.Token);
-                if (line is null || line.Length > 1024)
+                if (line is null || line.Length > 8192)
+                {
+                    Log("Hook event rejected (missing or oversized payload)");
                     continue;
+                }
                 var signal = JsonSerializer.Deserialize<HookSignal>(line);
                 if (signal is null || !signal.IsValid)
+                {
+                    Log("Hook event rejected (invalid fields)");
                     continue;
+                }
 
-                Process? owner = signal.Event == "UserPromptSubmit"
+                Process? owner = signal.Event is "UserPromptSubmit" or "SubagentStart"
                     ? ProcessAncestry.FindAgent(server, signal.Agent) : null;
                 try
                 {
@@ -194,42 +225,234 @@ internal sealed class AwakeTray : ApplicationContext
             {
                 if (stopping.IsCancellationRequested)
                     return;
+                Log($"Hook delivery failed ({ex.GetType().Name})");
             }
         }
     }
 
     private void ApplySignal(HookSignal signal, Process? owner)
     {
-        var key = (signal.Agent, signal.Session);
+        var key = (signal.Agent, signal.Session, signal.Subagent);
         bool notifyStart = false;
-        if (signal.Event == "UserPromptSubmit")
+        string? prompt = AgentScanner.CleanPrompt(signal.Prompt);
+        RememberSession(signal, owner, prompt);
+        if (signal.Event == "SubagentStart")
+        {
+            notifyStart = !active.Keys.Any(work => work.Agent == signal.Agent && work.Session == signal.Session);
+            if (active.TryAdd(key, new ActiveTurn(null, owner, DateTime.Now)))
+                finishedAt = null;
+            else
+                owner?.Dispose();
+        }
+        else if (signal.Event == "UserPromptSubmit")
         {
             notifyStart = !active.TryGetValue(key, out var previous) || previous.Id != signal.Turn;
             previous?.Owner?.Dispose();
-            active[key] = new ActiveTurn(signal.Turn, owner);
+            active[key] = new ActiveTurn(signal.Turn, owner,
+                previous is not null && previous.Id == signal.Turn ? previous.Started : DateTime.Now);
             finishedAt = null;
         }
-        else if (active.TryGetValue(key, out var current)
-            && (signal.Event == "SessionEnd" || signal.Turn == current.Id))
+        else if (signal.Event == "SessionEnd")
+        {
+            foreach (var work in active.Keys.Where(work => work.Agent == signal.Agent && work.Session == signal.Session).ToArray())
+                RemoveTurn(work);
+            notes.Remove((signal.Agent, signal.Session));
+        }
+        else if (signal.Event == "SubagentStop"
+            || (active.TryGetValue(key, out var current) && signal.Turn == current.Id))
         {
             RemoveTurn(key);
         }
 
+        lastHookEvents[signal.Agent] = DateTime.Now;
         Log($"{signal.Agent} {signal.Event}, active={active.Count}");
         RefreshState();
 
         if (notifyStart)
         {
-            string message = string.Format(text.TaskStarted, AgentName(signal.Agent));
+            string message = prompt is null
+                ? string.Format(text.TaskStarted, AgentName(signal.Agent))
+                : string.Format(text.TaskStartedWith, AgentName(signal.Agent), AgentScanner.Shorten(prompt, 120));
             tray.ShowBalloonTip(0, "AgentAwake", message, ToolTipIcon.Info);
             Log($"{signal.Agent} task-start notification requested");
         }
     }
 
-    private void RemoveTurn((string Agent, string Session) key)
+    private void RememberSession(HookSignal signal, Process? owner, string? prompt)
     {
-        active.Remove(key, out var turn);
-        turn?.Owner?.Dispose();
+        if (signal.Event == "SessionEnd")
+            return;
+        var noteKey = (signal.Agent, signal.Session);
+        if (!notes.TryGetValue(noteKey, out var note))
+            notes[noteKey] = note = new SessionNote(signal.Agent, signal.Session);
+        note.LastSeen = DateTime.Now;
+        if (owner is not null && signal.Subagent is null)
+        {
+            try
+            {
+                note.OwnerStarted = owner.StartTime;
+                note.OwnerPid = owner.Id;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+            }
+        }
+        if (prompt is not null)
+            note.Prompt = prompt;
+        if (!string.IsNullOrEmpty(signal.Transcript))
+            note.Transcript = signal.Transcript;
+    }
+
+    private DateTime? WorkingSince(string agent, string session)
+    {
+        var turns = active.Where(work => work.Key.Agent == agent && work.Key.Session == session).ToArray();
+        return turns.Length == 0 ? null : turns.Min(work => work.Value.Started);
+    }
+
+    private void BuildAgentsMenu()
+    {
+        foreach (var old in agents.DropDownItems.Cast<ToolStripItem>().ToArray())
+            old.Dispose();
+        agents.DropDownItems.Clear();
+
+        foreach (var (key, note) in notes.ToArray())
+        {
+            bool gone = note.OwnerPid is int pid
+                ? ProcessTable.StartTime(pid) is not DateTime started
+                    || note.OwnerStarted is not DateTime known || Math.Abs((started - known).TotalSeconds) >= 2
+                : DateTime.Now - note.LastSeen > TimeSpan.FromDays(1);
+            if (gone)
+                notes.Remove(key);
+        }
+
+        List<AgentProcess> found;
+        try
+        {
+            found = AgentScanner.Scan(notes.Values, WorkingSince);
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log($"Agent scan failed: {ex.GetType().Name}");
+            found = [];
+        }
+
+        agents.Text = found.Count == 0 ? text.Agents : $"{text.Agents} ({found.Count})";
+        if (found.Count == 0)
+        {
+            agents.DropDownItems.Add(new ToolStripMenuItem(text.NoAgents) { Enabled = false });
+            return;
+        }
+        foreach (var process in found)
+            agents.DropDownItems.Add(AgentItem(process));
+    }
+
+    private ToolStripMenuItem AgentItem(AgentProcess process)
+    {
+        string name = AgentName(process.Agent);
+        var item = new ToolStripMenuItem { Image = process.Working ? workingDot : idleDot };
+        var details = item.DropDownItems;
+        string label;
+        if (process.Agent == "claude")
+        {
+            var task = process.Tasks.FirstOrDefault();
+            label = TaskLabel(task);
+            item.Text = MenuText($"{name} — {label} — {State(task?.WorkingSince)}");
+            if (task?.Prompt is { } prompt)
+                details.Add(Info(string.Format(text.LastRequest, AgentScanner.Shorten(prompt, 100))));
+            else if (task is null)
+                details.Add(Info(text.NoTask));
+        }
+        else
+        {
+            label = $"{name} ({process.Host})";
+            var since = process.Tasks.Select(task => task.WorkingSince).Where(time => time is not null).Min();
+            item.Text = MenuText($"{label} — {State(since)}");
+            var tasks = process.Tasks
+                .OrderByDescending(task => task.WorkingSince is not null)
+                .Take(8)
+                .ToList();
+            foreach (var task in tasks)
+            {
+                var line = Info($"{TaskLabel(task)} — {State(task.WorkingSince)}");
+                line.Image = task.WorkingSince is null ? idleDot : workingDot;
+                details.Add(line);
+            }
+            if (tasks.Count == 0)
+                details.Add(Info(text.NoTask));
+        }
+        if (process.Folder is { Length: > 0 } folder)
+            details.Add(Info(folder));
+        details.Add(Info(string.Format(text.ProcessInfo, process.Host, process.Pid, process.Started)));
+
+        if (process.Commands.Count > 0)
+        {
+            details.Add(new ToolStripSeparator());
+            details.Add(Info(string.Format(text.Commands, process.Commands.Count)));
+            foreach (var command in process.Commands)
+            {
+                details.Add(new ToolStripMenuItem(MenuText(string.Format(text.CommandItem, command.Text, command.Started)),
+                    null, (_, _) => StopCommands(process, [command])) { ToolTipText = text.StopCommand });
+            }
+            if (process.Commands.Count > 1)
+                details.Add(new ToolStripMenuItem(text.StopAllCommands, null, (_, _) => StopCommands(process, process.Commands)));
+        }
+        details.Add(new ToolStripSeparator());
+        details.Add(new ToolStripMenuItem(text.EndAgent, null, (_, _) => EndAgent(process, label)));
+        return item;
+    }
+
+    private string TaskLabel(AgentTask? task) => AgentScanner.Shorten(
+        task?.Title ?? task?.Prompt ?? text.NoTask, 60);
+
+    private string State(DateTime? since)
+    {
+        if (since is not DateTime start)
+            return text.AgentIdle;
+        var elapsed = DateTime.Now - start;
+        string duration = elapsed.TotalHours >= 1
+            ? string.Format(text.Hours, (int)elapsed.TotalHours, elapsed.Minutes)
+            : string.Format(text.Minutes, Math.Max(1, (int)elapsed.TotalMinutes));
+        return string.Format(text.AgentWorking, duration);
+    }
+
+    private static ToolStripMenuItem Info(string value) => new(MenuText(value)) { Enabled = false };
+
+    private static string MenuText(string value) => value.Replace("&", "&&");
+
+    private void StopCommands(AgentProcess process, IReadOnlyList<AgentCommand> commands)
+    {
+        string list = string.Join(Environment.NewLine, commands.Select(command => "• " + command.Text));
+        if (!Confirm(string.Format(text.StopCommandsConfirm, list)))
+            return;
+        int stopped = commands.Count(command => AgentScanner.Kill(command.Pid, command.Started));
+        Log($"{process.Agent} {process.Pid}: stopped {stopped} of {commands.Count} commands");
+        if (stopped < commands.Count)
+            MessageBox.Show(text.KillFailed, "AgentAwake", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private void EndAgent(AgentProcess process, string label)
+    {
+        string question = process.Agent == "claude"
+            ? string.Format(text.EndClaudeConfirm, label)
+            : string.Format(text.EndCodexConfirm, label, process.Tasks.Count);
+        if (!Confirm(question))
+            return;
+        bool ended = AgentScanner.Kill(process.Pid, process.Started);
+        Log($"{process.Agent} {process.Pid}: {(ended ? "ended by the user" : "end failed")}");
+        if (!ended)
+            MessageBox.Show(text.KillFailed, "AgentAwake", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        Tick();
+    }
+
+    private static bool Confirm(string question) =>
+        MessageBox.Show(question, "AgentAwake", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+    private void RemoveTurn((string Agent, string Session, string? Subagent) key)
+    {
+        if (!active.Remove(key, out var turn))
+            return;
+        turn.Owner?.Dispose();
         if (active.Count == 0)
             finishedAt = Stopwatch.GetTimestamp();
     }
@@ -315,7 +538,8 @@ internal sealed class AwakeTray : ApplicationContext
     {
         try
         {
-            File.AppendAllText(logPath, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+            lock (logLock)
+                File.AppendAllText(logPath, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
         }
         catch (IOException)
         {
@@ -340,6 +564,8 @@ internal sealed class AwakeTray : ApplicationContext
             workingIcon.Dispose();
             waitingIcon.Dispose();
             errorIcon.Dispose();
+            workingDot.Dispose();
+            idleDot.Dispose();
             menu.Dispose();
             dispatch.Dispose();
             Log("Exited");
@@ -347,15 +573,20 @@ internal sealed class AwakeTray : ApplicationContext
         base.Dispose(disposing);
     }
 
-    private sealed record ActiveTurn(string? Id, Process? Owner);
+    private sealed record ActiveTurn(string? Id, Process? Owner, DateTime Started);
 }
 
-internal sealed record HookSignal(string Agent, string Event, string Session, string? Turn)
+internal sealed record HookSignal(string Agent, string Event, string Session, string? Turn, string? Subagent,
+    string? Prompt = null, string? Transcript = null)
 {
     public bool IsValid => Agent is "codex" or "claude"
-        && Event is "UserPromptSubmit" or "Stop" or "StopFailure" or "Interrupt" or "SessionEnd"
         && Session?.Length is > 0 and <= 128
-        && (Turn is null || Turn.Length <= 128);
+        && (Turn is null || Turn.Length <= 128)
+        && (Prompt is null || Prompt.Length <= 1000)
+        && (Transcript is null || Transcript.Length <= 1024)
+        && (Event is "SubagentStart" or "SubagentStop"
+            ? Agent == "claude" && Subagent?.Length is > 0 and <= 128
+            : Subagent is null && Event is "UserPromptSubmit" or "Stop" or "StopFailure" or "Interrupt" or "SessionEnd");
 }
 
 internal sealed class PowerRequest : IDisposable

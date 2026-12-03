@@ -8,7 +8,7 @@ description: Test a local Windows GUI app on a hidden desktop with AgentAwake wh
 Use the local MCP server `agentawake-desktop`. The client may display its tools as `mcp__agentawake_desktop__desktop_*`.
 
 1. Build or locate the intended test `.exe`. Call `desktop_launch` with its absolute path and an optional array of command-line arguments.
-2. Call `desktop_windows` to get an owned window ID. Call `desktop_inspect` for current control IDs and use `desktop_act` to invoke, toggle, or set a value. Refresh the inspection after each action that changes the UI.
+2. Call `desktop_windows` to get an owned window ID. Call `desktop_inspect` for current control IDs. If it returns a `nextOffset`, pass it as `offset` to read the next page. Use `desktop_act` with IDs from the current page to invoke, toggle, or set a value. Start again from the first page after an action.
 3. Use `desktop_screenshot` for a PNG of that window. If you have a usable PNG, `desktop_click` can post a left click at its window-relative coordinates. Re-inspect the control state or capture the result before reporting success.
 4. Call `desktop_reset` when finished with the workspace, unless the user asked to leave its apps running.
 

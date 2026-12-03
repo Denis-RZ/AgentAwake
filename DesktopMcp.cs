@@ -18,8 +18,8 @@ internal static class DesktopMcp
         new("desktop_windows", "List only the windows owned by this workspace. Use the IDs returned here for inspection and screenshots.", """
             {"type":"object","properties":{},"additionalProperties":false}
             """),
-        new("desktop_inspect", "Read the accessible controls in one owned window. Use the element IDs from the latest inspection to invoke, toggle, or type into a control.", """
-            {"type":"object","properties":{"window":{"type":"string"}},"required":["window"],"additionalProperties":false}
+        new("desktop_inspect", "Read a page of accessible controls in one owned window. Pass nextOffset to continue until it is null. Use element IDs from the current page only. Start again without an offset after an action.", """
+            {"type":"object","properties":{"window":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["window"],"additionalProperties":false}
             """),
         new("desktop_act", "Act on a control from the latest desktop_inspect result. Inspect again afterwards to verify the outcome.", """
             {"type":"object","properties":{"window":{"type":"string"},"element":{"type":"integer","minimum":0},"action":{"enum":["invoke","toggle","set_value"]},"text":{"type":"string"}},"required":["window","element","action"],"additionalProperties":false}
@@ -149,7 +149,8 @@ internal static class DesktopMcp
             case "desktop_windows":
                 return Describe(new { windows = workspace.Windows() });
             case "desktop_inspect":
-                return Describe(workspace.Inspect(ReadString(arguments, "window")));
+                return Describe(workspace.Inspect(ReadString(arguments, "window"),
+                    arguments.TryGetProperty("offset", out var offset) ? offset.GetInt32() : 0));
             case "desktop_act":
                 string? text = arguments.TryGetProperty("text", out var value) ? value.GetString() : null;
                 workspace.Act(ReadString(arguments, "window"), arguments.GetProperty("element").GetInt32(),

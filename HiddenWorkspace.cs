@@ -17,6 +17,8 @@ internal sealed class HiddenWorkspace : IDisposable
     private readonly IntPtr desktop;
     private readonly string name;
     private IntPtr inspectedWindow;
+    private AutomationElement[] inspection = [];
+    private int pageOffset;
     private AutomationElement[] inspectedElements = [];
 
     public HiddenWorkspace(string agent)
@@ -108,19 +110,28 @@ internal sealed class HiddenWorkspace : IDisposable
         return result;
     }
 
-    public object Inspect(string windowId)
+    public object Inspect(string windowId, int offset)
     {
+        const int pageSize = 150;
         var window = ResolveWindow(windowId);
-        inspectedWindow = IntPtr.Zero;
+        if (offset < 0 || (offset > 0 && (inspectedWindow != window || offset >= inspection.Length)))
+            throw new ArgumentException("Start at offset 0 and use nextOffset from desktop_inspect.");
         inspectedElements = [];
-        var root = AutomationElement.FromHandle(window);
-        var found = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+        if (offset == 0)
+        {
+            ClearInspection();
+            var root = AutomationElement.FromHandle(window);
+            inspection = root.FindAll(TreeScope.Descendants, Condition.TrueCondition)
+                .Cast<AutomationElement>().ToArray();
+            inspectedWindow = window;
+        }
+        pageOffset = offset;
         var elements = new List<AutomationElement>();
         var result = new List<object>();
-        foreach (AutomationElement element in found)
+        int index = offset;
+        for (; index < inspection.Length && elements.Count < pageSize; index++)
         {
-            if (elements.Count == 150)
-                break;
+            var element = inspection[index];
             try
             {
                 var properties = element.Current;
@@ -135,7 +146,7 @@ internal sealed class HiddenWorkspace : IDisposable
                     ? pattern.Current.Value : null;
                 result.Add(new
                 {
-                    element = elements.Count,
+                    element = offset + elements.Count,
                     name = properties.Name,
                     type,
                     value = currentValue,
@@ -151,17 +162,16 @@ internal sealed class HiddenWorkspace : IDisposable
                 // A control may disappear while the app updates its window.
             }
         }
-        inspectedWindow = window;
         inspectedElements = elements.ToArray();
-        return new { window = windowId, elements = result };
+        return new { window = windowId, elements = result, nextOffset = index < inspection.Length ? (int?)index : null };
     }
 
     public void Act(string windowId, int index, string action, string? text)
     {
         var window = ResolveWindow(windowId);
-        if (inspectedWindow != window || index < 0 || index >= inspectedElements.Length)
+        if (inspectedWindow != window || index < pageOffset || index - pageOffset >= inspectedElements.Length)
             throw new ArgumentException("Inspect this window first to get current control IDs.");
-        var element = inspectedElements[index];
+        var element = inspectedElements[index - pageOffset];
         if (!OwnsProcess((uint)element.Current.ProcessId))
             throw new InvalidOperationException("The control no longer belongs to this workspace.");
 
@@ -180,8 +190,7 @@ internal sealed class HiddenWorkspace : IDisposable
             default:
                 throw new ArgumentException("This action is unavailable for the selected control.");
         }
-        inspectedWindow = IntPtr.Zero;
-        inspectedElements = [];
+        ClearInspection();
     }
 
     public void Click(string windowId, int x, int y)
@@ -215,6 +224,7 @@ internal sealed class HiddenWorkspace : IDisposable
         if (!Native.PostMessage(target, 0x0201, new UIntPtr(1), position)
             || !Native.PostMessage(target, 0x0202, UIntPtr.Zero, position))
             throw Error();
+        ClearInspection();
     }
 
     public byte[] Screenshot(string windowId)
@@ -260,7 +270,13 @@ internal sealed class HiddenWorkspace : IDisposable
         }
         job.Dispose();
         job = replacement;
+        ClearInspection();
+    }
+
+    private void ClearInspection()
+    {
         inspectedWindow = IntPtr.Zero;
+        inspection = [];
         inspectedElements = [];
     }
 

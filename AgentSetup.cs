@@ -89,7 +89,7 @@ internal static class AgentSetup
         var codexChange = PrepareAgentChange(Path.Combine(codexHome, "hooks.json"), "codex", codex,
             ["UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"], ownership);
         var claudeChange = PrepareAgentChange(Path.Combine(claudeHome, "settings.json"), "claude", claude,
-            ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification"], ownership);
+            ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification", "SubagentStart", "SubagentStop"], ownership);
         byte[]? stateAfter = ownership.Count == 0 ? null : JsonSerializer.SerializeToUtf8Bytes(ownership, WriteOptions);
         ConfigChange? stateChange = SameBytes(stateBefore, stateAfter) ? null : new(statePath, stateBefore, stateAfter);
         var pending = new[] { codexChange, claudeChange, stateChange };

@@ -19,6 +19,8 @@ Launch your test executable, inspect its controls, change a setting, and capture
 
 AgentAwake and its installer follow the Windows display language. English, Russian, Simplified Chinese, and Traditional Chinese are supported, with English as the fallback.
 
+For an upgrade, finish any active AgentAwake desktop tests first. Keep **Claude Code** selected in setup to add the subagent hooks, then start a fresh Claude Code session.
+
 ## Run desktop UI tests in the background
 
 Register the server with each client you use. The path below is the default installer location.
@@ -51,6 +53,8 @@ Open a fresh agent session and try a prompt like this.
 
 For the underlying workflow, use `desktop_launch` with the absolute path to your test `.exe`, then `desktop_windows`, `desktop_inspect`, and `desktop_act`. It can take a PNG of a selected test window with `desktop_screenshot`. Use `desktop_click` for a coordinate click in that PNG and check the resulting screen or controls. Ask it to call `desktop_reset` after the test to stop its apps. Closing the MCP connection also stops the processes it launched.
 
+For large windows, pass the `nextOffset` from `desktop_inspect` as `offset` to read the next page. Control IDs apply to the current page. Inspect again from the first page after an action.
+
 Each connection owns a Win32 desktop and a Windows job object for its app processes. Actions and captures require a window owned by that connection. The workspace runs under your Windows account, so its app processes have normal access to your files. It provides desktop separation for trusted local applications. Apps that require elevated privileges, physical keyboard or mouse input, or reuse an existing process on another desktop need a different test environment.
 
 Window capture depends on the application renderer. The tested WinForms window returned its full contents. In the tested WPF window, accessibility controls worked and the PNG contained a blank client area. Use control inspection to check the outcome in that case.
@@ -67,7 +71,7 @@ The comparison follows the projects' documented setup and input behavior. AgentA
 
 ## Agent activity and sleep prevention
 
-AgentAwake can also keep Windows awake during tracked coding tasks. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. Windows can sleep according to your power plan 15 minutes after the last tracked task ends.
+AgentAwake can also keep Windows awake during tracked coding tasks, including Claude Code subagents. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. Windows can sleep according to your power plan 15 minutes after the last tracked task ends.
 
 ![AgentAwake tray menu showing Claude Code and Codex active and two hidden desktops open](docs/screenshots/tray-parallel-agents.png)
 
@@ -94,7 +98,7 @@ By default, the display follows your Windows power plan. Choose **Keep the displ
 
 ### What does AgentAwake log?
 
-The app receives lifecycle events through a local, same-user named pipe. Its `activity.log` records timestamps, event names, active session counts, and notification activity. A start notification includes the agent name. Prompts and assistant replies are excluded.
+The app receives lifecycle events through a local, same-user named pipe. The tray's **Last hook events** menu shows the most recent event received from each agent since AgentAwake started. The `activity.log` file records event names, active session counts, and notification activity. The `hook-errors.log` file records delivery failures reported by the hook. Prompt excerpts can appear in the tray and start notifications. Both log files omit prompt text and assistant replies.
 
 ### How do I uninstall it?
 
