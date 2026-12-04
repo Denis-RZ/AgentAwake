@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using Microsoft.Win32.SafeHandles;
 
-internal sealed class HiddenWorkspace : IDisposable
+internal sealed partial class HiddenWorkspace : IDisposable
 {
     internal const string DesktopPrefix = "AgentAwake-UI-";
     private const uint DesktopAccess = 0x00C3; // Read, create, enumerate and write desktop objects.
@@ -111,7 +111,9 @@ internal sealed class HiddenWorkspace : IDisposable
             var owner = Native.GetWindow(handle, OwnerWindow);
             string? ownerId = owner != IntPtr.Zero && Native.IsWindowVisible(owner) && OwnsWindow(owner)
                 ? owner.ToString("X") : null;
-            result.Add(new WorkspaceWindow(handle.ToString("X"), title.ToString(), ownerId));
+            string id = handle.ToString("X");
+            observedWindows.Add(id);
+            result.Add(new WorkspaceWindow(id, title.ToString(), ownerId));
             return true;
         }, IntPtr.Zero);
         return result;
@@ -428,6 +430,7 @@ internal sealed class HiddenWorkspace : IDisposable
         }
         job.Dispose();
         job = replacement;
+        observedWindows.Clear();
         ClearInspection();
     }
 
@@ -453,10 +456,12 @@ internal sealed class HiddenWorkspace : IDisposable
         return OwnsProcess(pid);
     }
 
-    private bool OwnsProcess(uint pid)
+    private bool OwnsProcess(uint pid) => OwnsProcess(pid, job);
+
+    private static bool OwnsProcess(uint pid, SafeFileHandle workspaceJob)
     {
         using var process = Native.OpenProcess(0x1000, false, pid);
-        return !process.IsInvalid && Native.IsProcessInJob(process, job, out bool belongs) && belongs;
+        return !process.IsInvalid && Native.IsProcessInJob(process, workspaceJob, out bool belongs) && belongs;
     }
 
     public static int CountActiveDesktops()

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 
 internal sealed record TrayLanguage(
     string KeepDisplay,
+    string DisplaySettingError,
     string AutoStart,
     string AllowSleep,
     string Exit,
@@ -17,6 +18,9 @@ internal sealed record TrayLanguage(
     string NoAgents,
     string AgentWorking,
     string AgentIdle,
+    string ClaudeMonitoring,
+    string ClaudeBackground,
+    string ClaudeScheduled,
     string Minutes,
     string Hours,
     string NoTask,
@@ -44,6 +48,7 @@ internal sealed record TrayLanguage(
 {
     private static readonly TrayLanguage English = new(
         KeepDisplay: "Keep the display on",
+        DisplaySettingError: "AgentAwake could not save the display setting.",
         AutoStart: "Start at sign-in",
         AllowSleep: "Allow sleep now",
         Exit: "Exit",
@@ -58,6 +63,9 @@ internal sealed record TrayLanguage(
         NoAgents: "No agents are running",
         AgentWorking: "working {0}",
         AgentIdle: "waiting",
+        ClaudeMonitoring: "Monitoring",
+        ClaudeBackground: "Background work",
+        ClaudeScheduled: "Check scheduled",
         Minutes: "{0} min",
         Hours: "{0} h {1} min",
         NoTask: "no task yet",
@@ -85,6 +93,7 @@ internal sealed record TrayLanguage(
 
     private static readonly TrayLanguage Russian = new(
         KeepDisplay: "Оставлять экран включённым",
+        DisplaySettingError: "AgentAwake не удалось сохранить настройку экрана.",
         AutoStart: "Автозапуск при входе",
         AllowSleep: "Разрешить сон сейчас",
         Exit: "Выйти",
@@ -99,6 +108,9 @@ internal sealed record TrayLanguage(
         NoAgents: "Агенты не запущены",
         AgentWorking: "работает {0}",
         AgentIdle: "ждёт",
+        ClaudeMonitoring: "Мониторит",
+        ClaudeBackground: "Фоновая работа",
+        ClaudeScheduled: "Проверка запланирована",
         Minutes: "{0} мин",
         Hours: "{0} ч {1} мин",
         NoTask: "задачи пока нет",
@@ -126,6 +138,7 @@ internal sealed record TrayLanguage(
 
     private static readonly TrayLanguage ChineseSimplified = new(
         KeepDisplay: "保持屏幕常亮",
+        DisplaySettingError: "AgentAwake 无法保存屏幕设置。",
         AutoStart: "登录 Windows 时启动",
         AllowSleep: "立即允许睡眠",
         Exit: "退出",
@@ -140,6 +153,9 @@ internal sealed record TrayLanguage(
         NoAgents: "没有正在运行的代理",
         AgentWorking: "运行中 {0}",
         AgentIdle: "等待中",
+        ClaudeMonitoring: "正在监控",
+        ClaudeBackground: "后台任务运行中",
+        ClaudeScheduled: "检查已排定",
         Minutes: "{0} 分钟",
         Hours: "{0} 小时 {1} 分钟",
         NoTask: "暂无任务",
@@ -167,6 +183,7 @@ internal sealed record TrayLanguage(
 
     private static readonly TrayLanguage ChineseTraditional = new(
         KeepDisplay: "保持螢幕開啟",
+        DisplaySettingError: "AgentAwake 無法儲存螢幕設定。",
         AutoStart: "登入 Windows 時啟動",
         AllowSleep: "立即允許睡眠",
         Exit: "結束",
@@ -181,6 +198,9 @@ internal sealed record TrayLanguage(
         NoAgents: "沒有執行中的代理程式",
         AgentWorking: "執行中 {0}",
         AgentIdle: "等待中",
+        ClaudeMonitoring: "正在監控",
+        ClaudeBackground: "背景工作執行中",
+        ClaudeScheduled: "已排定檢查",
         Minutes: "{0} 分鐘",
         Hours: "{0} 小時 {1} 分鐘",
         NoTask: "尚無工作",

@@ -57,6 +57,20 @@ For the underlying workflow, use `desktop_launch` with the absolute path to your
 
 Use screenshot-relative coordinates for `desktop_drag` and `desktop_scroll`. A drag follows a straight line from the starting control. For vertical scrolling, positive `notches` scroll up and negative `notches` scroll down. Use `desktop_key` for one navigation key such as Tab, Enter, or Escape. These tools send window messages inside the workspace. Some controls rely on system input state and may ignore them. Verify the result with a fresh inspection or screenshot.
 
+Use `desktop_wait` after an action whose result may take time. It checks all supplied conditions and returns `matched` or `timed_out` with the last observation for each condition. It can wait for an exact window title (`window_open`), for a window ID to disappear from the visible workspace (`window_closed`), or for a named UI Automation control to be visible with an optional exact `value`. Use window IDs from this MCP connection and the exact control names returned by `desktop_inspect`.
+
+For example, after invoking Save, wait for the dialog to disappear and the status control in its parent window to read Saved. Replace the example window IDs and text with the actual values.
+
+```json
+{
+  "timeoutMs": 5000,
+  "conditions": [
+    { "kind": "window_closed", "window": "1028A" },
+    { "kind": "control", "window": "703BC", "name": "Save status", "value": "Saved" }
+  ]
+}
+```
+
 For large windows, pass the `nextOffset` from `desktop_inspect` as `offset` to read the next page. Control IDs apply to the current page. Inspect again from the first page after an action.
 
 Each connection owns a Win32 desktop and a Windows job object for its app processes. Actions and captures require a window owned by that connection. The workspace runs under your Windows account, so its app processes have normal access to your files. It provides desktop separation for trusted local applications. Apps that require elevated privileges, physical keyboard or mouse input, or reuse an existing process on another desktop need a different test environment.
@@ -75,7 +89,7 @@ The comparison follows the projects' documented setup and input behavior. AgentA
 
 ## Agent activity and sleep prevention
 
-AgentAwake can also keep Windows awake during tracked coding tasks, including Claude Code subagents. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. Windows can sleep according to your power plan 15 minutes after the last tracked task ends.
+AgentAwake can also keep Windows awake during tracked coding tasks, including Claude Code subagents. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. When Claude reports a running monitor, background work, or a scheduled check in its hooks, AgentAwake shows that state and holds a system power request between turns. During this wait the display follows the Windows power plan. Windows can sleep according to that plan after the pending work clears and the 15-minute task cooldown has elapsed.
 
 ![AgentAwake tray menu showing Claude Code and Codex active and two hidden desktops open](docs/screenshots/tray-parallel-agents.png)
 
@@ -84,7 +98,7 @@ AgentAwake can also keep Windows awake during tracked coding tasks, including Cl
 | Icon | Meaning |
 | --- | --- |
 | Green | At least one tracked agent is working |
-| Amber | The cooldown is in progress |
+| Amber | Claude has pending work or the cooldown is in progress |
 | Gray | Windows can sleep according to its power plan |
 | Red | Windows reported a power request error |
 
@@ -98,7 +112,7 @@ One is enough. For example, if you use Claude Code on Windows, select only **Cla
 
 ### Will AgentAwake keep my monitor on?
 
-By default, the display follows your Windows power plan. Choose **Keep the display on** in the tray menu when you need it. Windows limits system power requests on battery in Modern Standby. Closing the lid or manually selecting Sleep can still suspend the PC. [Microsoft power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
+By default, the display follows your Windows power plan. Choose **Keep the display on** in the tray menu to keep the display on during tracked work and the cooldown. AgentAwake remembers this setting after a restart. Windows limits system power requests on battery in Modern Standby. Closing the lid or manually selecting Sleep can still suspend the PC. [Microsoft power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
 
 ### How can I check the installation?
 

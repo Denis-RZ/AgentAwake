@@ -39,6 +39,27 @@ internal static class DesktopMcp
         new("desktop_key", "Post one navigation key to the focused control in an owned window. This uses window messages. Verify the result with inspection or a screenshot.", """
             {"type":"object","properties":{"window":{"type":"string"},"key":{"enum":["Tab","Enter","Escape","Space","PageUp","PageDown","End","Home","Left","Up","Right","Down"]}},"required":["window","key"],"additionalProperties":false}
             """),
+        new("desktop_wait", "After an action, wait until all conditions match in this workspace. Use window_open with an exact title, window_closed with a previously seen window ID, or control with a window ID and an exact UI Automation name, plus an optional expected value. Read matched or timed_out and the last observation for each condition.", """
+            {
+              "type":"object",
+              "properties":{
+                "conditions":{
+                  "type":"array","minItems":1,"maxItems":8,
+                  "items":{
+                    "type":"object",
+                    "properties":{
+                      "kind":{"enum":["window_open","window_closed","control"]},
+                      "title":{"type":"string","description":"Exact title, for window_open only."},
+                      "window":{"type":"string","description":"ID from desktop_windows or a successful window_open wait, required for window_closed and control."},
+                      "name":{"type":"string","minLength":1,"description":"Exact accessible name from desktop_inspect, required for control."},
+                      "value":{"type":"string","description":"Optional exact UI Automation value, for control only."}
+                    },"required":["kind"],"additionalProperties":false
+                  }
+                },
+                "timeoutMs":{"type":"integer","minimum":1,"maximum":20000,"default":5000}
+              },"required":["conditions"],"additionalProperties":false
+            }
+            """),
         new("desktop_reset", "Stop the applications launched in this workspace. Other workspaces and the user's desktop are unaffected.", """
             {"type":"object","properties":{},"additionalProperties":false}
             """)
@@ -184,6 +205,10 @@ internal static class DesktopMcp
             case "desktop_key":
                 workspace.PressKey(ReadString(arguments, "window"), ReadString(arguments, "key"));
                 return Describe(new { sent = true });
+            case "desktop_wait":
+                if (arguments.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("desktop_wait requires an arguments object.");
+                return Describe(Wait(workspace, arguments));
             case "desktop_reset":
                 workspace.Reset();
                 return Describe(new { reset = true });
@@ -191,6 +216,50 @@ internal static class DesktopMcp
                 throw new ArgumentException("Unknown desktop tool.");
         }
     }
+
+    private static HiddenWorkspace.WaitResult Wait(HiddenWorkspace workspace, JsonElement arguments)
+    {
+        if (arguments.EnumerateObject().Any(property => property.Name is not ("conditions" or "timeoutMs")))
+            throw new ArgumentException("Use conditions and optional timeoutMs with desktop_wait.");
+
+        int timeout = 5000;
+        if (arguments.TryGetProperty("timeoutMs", out var timeoutValue)
+            && (timeoutValue.ValueKind != JsonValueKind.Number || !timeoutValue.TryGetInt32(out timeout)
+                || timeout is < 1 or > 20000))
+            throw new ArgumentException("timeoutMs must be an integer between 1 and 20000.");
+
+        var conditions = arguments.GetProperty("conditions");
+        if (conditions.ValueKind != JsonValueKind.Array || conditions.GetArrayLength() is < 1 or > 8)
+            throw new ArgumentException("Provide between 1 and 8 wait conditions.");
+
+        var requested = conditions.EnumerateArray().Select(condition =>
+        {
+            if (condition.ValueKind != JsonValueKind.Object
+                || condition.EnumerateObject().Any(property => property.Name is not ("kind" or "title" or "window" or "name" or "value")))
+                throw new ArgumentException("Each wait condition must use the fields documented by desktop_wait.");
+
+            string kind = ReadString(condition, "kind");
+            string? title = OptionalString(condition, "title");
+            string? window = OptionalString(condition, "window");
+            string? name = OptionalString(condition, "name");
+            string? value = OptionalString(condition, "value");
+            return kind switch
+            {
+                "window_open" when title is not null && window is null && name is null && value is null
+                    => new HiddenWorkspace.WaitCondition(kind, Title: title),
+                "window_closed" when !string.IsNullOrEmpty(window) && title is null && name is null && value is null
+                    => new HiddenWorkspace.WaitCondition(kind, Window: window),
+                "control" when !string.IsNullOrEmpty(window) && !string.IsNullOrEmpty(name) && title is null
+                    => new HiddenWorkspace.WaitCondition(kind, Window: window, Name: name, Value: value),
+                _ => throw new ArgumentException("Use window_open with title, window_closed with window, or control with window, name, and optional value.")
+            };
+        }).ToArray();
+
+        return workspace.Wait(requested, TimeSpan.FromMilliseconds(timeout));
+    }
+
+    private static string? OptionalString(JsonElement item, string name) =>
+        item.TryGetProperty(name, out _) ? ReadString(item, name) : null;
 
     private static string ReadString(JsonElement item, string name) => item.GetProperty(name).GetString()
         ?? throw new ArgumentException($"A string is required for {name}.");

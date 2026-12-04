@@ -9,7 +9,34 @@ try {
     if ($hook.hook_event_name -eq 'Notification' -and $hook.notification_type -eq 'idle_prompt') {
         $hook.hook_event_name = 'Stop'
     }
-    $events = @('UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt', 'SessionEnd')
+    $pending = $null
+    if ($Agent -eq 'claude' -and $hook.hook_event_name -in @('Stop', 'SubagentStop')) {
+        $snapshot = [ordered]@{}
+        if ($hook.background_tasks -is [array]) {
+            $inFlight = @($hook.background_tasks | Where-Object {
+                $_.id -is [string] -and $_.id.Length -in 1..64 -and
+                $_.status -notin @('completed', 'failed', 'stopped', 'cancelled', 'canceled', 'succeeded')
+            } | Select-Object -First 32)
+            $snapshot.Monitors = @($inFlight | Where-Object type -eq 'monitor' | ForEach-Object { $_.id })
+            $snapshot.Background = @($inFlight | Where-Object type -ne 'monitor' | ForEach-Object { $_.id })
+        }
+        if ($hook.session_crons -is [array]) {
+            $snapshot.Scheduled = @($hook.session_crons | Where-Object {
+                $_.id -is [string] -and $_.id.Length -in 1..64
+            } | Select-Object -First 50 | ForEach-Object { $_.id })
+        }
+        if ($snapshot.Count) { $pending = $snapshot }
+    }
+
+    $cancelledId = $null
+    if ($Agent -eq 'claude' -and $hook.hook_event_name -eq 'PostToolUse') {
+        if ($hook.tool_name -eq 'CronDelete') { $cancelledId = $hook.tool_input.id }
+        elseif ($hook.tool_name -eq 'TaskStop') { $cancelledId = $hook.tool_input.task_id }
+        if ($cancelledId -is [string] -and $cancelledId.Length -in 1..64) {
+            $hook.hook_event_name = $hook.tool_name
+        }
+    }
+    $events = @('UserPromptSubmit', 'Stop', 'StopFailure', 'Interrupt', 'SessionEnd', 'CronDelete', 'TaskStop')
     $subagent = $Agent -eq 'claude' -and $hook.hook_event_name -in @('SubagentStart', 'SubagentStop')
     if ($hook.session_id -and ($hook.hook_event_name -in $events -or ($subagent -and $hook.agent_id))) {
         $signal = [ordered]@{
@@ -22,6 +49,8 @@ try {
                 $text = ([string]$hook.prompt).Trim()
                 if ($text.Length -gt 400) { $text.Substring(0, 400) } else { $text }
             } else { $null }
+            Pending = $pending
+            CancelledId = $cancelledId
             Transcript = if ($hook.transcript_path -and ([string]$hook.transcript_path).Length -le 1024) { [string]$hook.transcript_path } else { $null }
         } | ConvertTo-Json -Compress
 

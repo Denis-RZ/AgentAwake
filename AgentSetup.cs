@@ -14,7 +14,9 @@ internal static class AgentSetup
     private const string CreatedHookObject = "$hooks";
     private static readonly string[] CodexEvents = ["UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"];
     private static readonly string[] ClaudeEvents =
-        ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification", "SubagentStart", "SubagentStop"];
+        ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification", "SubagentStart", "SubagentStop", "PostToolUse"];
+    private const string KeepDisplayPreference = "keepDisplayOn";
+    private static string SettingsPath => Path.Combine(AppContext.BaseDirectory, "settings.json");
     private static string RunCommand => $"\"{Application.ExecutablePath}\"";
 
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerOptions.Default)
@@ -75,6 +77,24 @@ internal static class AgentSetup
             key.SetValue(RunName, RunCommand, RegistryValueKind.String);
         else if (string.Equals(key.GetValue(RunName) as string, RunCommand, StringComparison.OrdinalIgnoreCase))
             key.DeleteValue(RunName, throwOnMissingValue: false);
+    }
+
+    public static bool ReadKeepDisplay()
+    {
+        string path = SettingsPath;
+        var settings = ParseConfig(ReadBytes(path), path);
+        return settings[KeepDisplayPreference] is JsonValue value && value.TryGetValue<bool>(out bool enabled) && enabled;
+    }
+
+    public static void SaveKeepDisplay(bool enabled)
+    {
+        string path = SettingsPath;
+        byte[]? before = ReadBytes(path);
+        var settings = ParseConfig(before, path);
+        settings[KeepDisplayPreference] = enabled;
+        byte[] after = Encoding.UTF8.GetBytes(settings.ToJsonString(WriteOptions) + Environment.NewLine);
+        if (!SameBytes(before, after))
+            ReplaceConfig(path, before, after);
     }
 
     private static void Configure(bool codex, bool claude, bool autoStart)
@@ -251,6 +271,8 @@ internal static class AgentSetup
                 var group = new JsonObject { ["hooks"] = new JsonArray(handler) };
                 if (name == "Notification")
                     group["matcher"] = "idle_prompt";
+                if (name == "PostToolUse")
+                    group["matcher"] = "CronDelete|TaskStop";
 
                 if (groups is null)
                 {

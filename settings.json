@@ -1,3 +1,4 @@
 {
-  "graceSeconds": 900
+  "graceSeconds": 900,
+  "keepDisplayOn": false
 }

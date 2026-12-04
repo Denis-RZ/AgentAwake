@@ -31,7 +31,7 @@ internal static class Program
     }
 }
 
-internal sealed class AwakeTray : ApplicationContext
+internal sealed partial class AwakeTray : ApplicationContext
 {
     private readonly TrayLanguage text;
     private readonly string logPath = Path.Combine(AppContext.BaseDirectory, "activity.log");
@@ -67,7 +67,7 @@ internal sealed class AwakeTray : ApplicationContext
     public AwakeTray(string pipeName, TrayLanguage text)
     {
         this.text = text;
-        display = new ToolStripMenuItem(text.KeepDisplay) { CheckOnClick = true };
+        display = new ToolStripMenuItem(text.KeepDisplay) { Checked = ReadKeepDisplay() };
         autoStart = new ToolStripMenuItem(text.AutoStart);
         allowSleep = new ToolStripMenuItem(text.AllowSleep);
         agents = new ToolStripMenuItem(text.Agents);
@@ -92,19 +92,20 @@ internal sealed class AwakeTray : ApplicationContext
             desktops.Text = string.Format(text.HiddenDesktops, count);
         };
         autoStart.Click += (_, _) => ToggleAutoStart();
-        display.CheckedChanged += (_, _) => RefreshState();
+        display.Click += (_, _) => ToggleKeepDisplay();
         allowSleep.Click += (_, _) =>
         {
             foreach (var turn in active.Values)
                 turn.Owner?.Dispose();
             active.Clear();
+            ClearPendingClaudeWork();
             finishedAt = null;
             Log("Manual release");
             RefreshState();
         };
         timer.Tick += (_, _) => Tick();
         monitor = new DisplayMonitor(Log, ReapplyPowerRequest);
-        Log($"Started (grace {grace.TotalSeconds:g} s)");
+        Log($"Started (grace {grace.TotalSeconds:g} s, keep display {(display.Checked ? "on" : "off")})");
         RefreshState();
         timer.Start();
         _ = Task.Run(() => ListenAsync(pipeName, shutdown.Token));
@@ -207,6 +208,38 @@ internal sealed class AwakeTray : ApplicationContext
         }
     }
 
+    private bool ReadKeepDisplay()
+    {
+        try
+        {
+            return AgentSetup.ReadKeepDisplay();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Log($"Keep display setting could not be read ({ex.GetType().Name})");
+            return false;
+        }
+    }
+
+    private void ToggleKeepDisplay()
+    {
+        bool enabled = !display.Checked;
+        try
+        {
+            AgentSetup.SaveKeepDisplay(enabled);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Log($"Keep display setting could not be saved ({ex.GetType().Name})");
+            MessageBox.Show(text.DisplaySettingError, "AgentAwake", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        display.Checked = enabled;
+        Log($"Keep display {(enabled ? "enabled" : "disabled")}");
+        RefreshState();
+    }
+
     private static Icon CreateTrayIcon(Color color)
     {
         using var bitmap = new Bitmap(32, 32);
@@ -281,8 +314,8 @@ internal sealed class AwakeTray : ApplicationContext
                     continue;
                 }
 
-                Process? owner = signal.Event is "UserPromptSubmit" or "SubagentStart"
-                    ? ProcessAncestry.FindAgent(server, signal.Agent) : null;
+                bool findOwner = signal.Event is "UserPromptSubmit" or "SubagentStart" || signal.Pending is not null;
+                Process? owner = findOwner ? ProcessAncestry.FindAgent(server, signal.Agent) : null;
                 try
                 {
                     await dispatch.InvokeAsync(() => ApplySignal(signal, owner));
@@ -309,6 +342,8 @@ internal sealed class AwakeTray : ApplicationContext
         bool notifyStart = false;
         string? prompt = AgentScanner.CleanPrompt(signal.Prompt);
         RememberSession(signal, owner, prompt);
+        if (signal.Agent == "claude")
+            TrackPendingClaudeWork(signal, owner);
         if (signal.Event == "SubagentStart")
         {
             notifyStart = !active.Keys.Any(work => work.Agent == signal.Agent && work.Session == signal.Session);
@@ -332,13 +367,14 @@ internal sealed class AwakeTray : ApplicationContext
             notes.Remove((signal.Agent, signal.Session));
         }
         else if (signal.Event == "SubagentStop"
-            || (active.TryGetValue(key, out var current) && signal.Turn == current.Id))
+            || (signal.Event is "Stop" or "StopFailure" or "Interrupt"
+                && active.TryGetValue(key, out var current) && signal.Turn == current.Id))
         {
             RemoveTurn(key);
         }
 
         lastHookEvents[signal.Agent] = DateTime.Now;
-        Log($"{signal.Agent} {signal.Event}, active={active.Count}");
+        Log($"{signal.Agent} {signal.Event}, active={active.Count}, pending={pendingClaude.Count}");
         RefreshState();
 
         if (notifyStart)
@@ -429,7 +465,7 @@ internal sealed class AwakeTray : ApplicationContext
         {
             var task = process.Tasks.FirstOrDefault();
             label = TaskLabel(task);
-            item.Text = MenuText($"{name} — {label} — {State(task?.WorkingSince)}");
+            item.Text = MenuText($"{name} — {label} — {State(task?.WorkingSince, task?.Session)}");
             if (task?.Prompt is { } prompt)
                 details.Add(Info(string.Format(text.LastRequest, AgentScanner.Shorten(prompt, 100))));
             else if (task is null)
@@ -477,10 +513,11 @@ internal sealed class AwakeTray : ApplicationContext
     private string TaskLabel(AgentTask? task) => AgentScanner.Shorten(
         task?.Title ?? task?.Prompt ?? text.NoTask, 60);
 
-    private string State(DateTime? since)
+    private string State(DateTime? since, string? claudeSession = null)
     {
         if (since is not DateTime start)
-            return text.AgentIdle;
+            return claudeSession is not null && pendingClaude.TryGetValue(claudeSession, out var pending)
+                ? PendingStatus([pending]) : text.AgentIdle;
         var elapsed = DateTime.Now - start;
         string duration = elapsed.TotalHours >= 1
             ? string.Format(text.Hours, (int)elapsed.TotalHours, elapsed.Minutes)
@@ -532,6 +569,7 @@ internal sealed class AwakeTray : ApplicationContext
 
     private void Tick()
     {
+        RemoveExitedClaudeWork();
         foreach (var (key, turn) in active.ToArray())
         {
             if (turn.Owner?.HasExited == true)
@@ -555,16 +593,18 @@ internal sealed class AwakeTray : ApplicationContext
         bool working = active.Count > 0;
         TimeSpan remaining = finishedAt is long start ? grace - Stopwatch.GetElapsedTime(start) : TimeSpan.Zero;
         bool waiting = remaining > TimeSpan.Zero;
-        bool wanted = working || waiting;
-        if (wanted && (request is null || request.KeepDisplay != display.Checked))
+        bool pending = pendingClaude.Count > 0;
+        bool wanted = working || waiting || pending;
+        bool keepDisplay = display.Checked && (working || (waiting && !pending));
+        if (wanted && (request is null || request.KeepDisplay != keepDisplay))
         {
             try
             {
-                var next = new PowerRequest(display.Checked);
+                var next = new PowerRequest(keepDisplay);
                 request?.Dispose();
                 request = next;
                 requestError = false;
-                Log($"Power request held ({(display.Checked ? "system + display" : "system")})");
+                Log($"Power request held ({(keepDisplay ? "system + display" : "system")})");
             }
             catch (Win32Exception ex)
             {
@@ -582,6 +622,7 @@ internal sealed class AwakeTray : ApplicationContext
         }
 
         string state = working ? WorkingStatus()
+            : pending ? PendingStatus(pendingClaude.Values)
             : waiting ? $"{text.Cooldown} ({remaining:mm\\:ss})"
             : text.SleepAllowed;
         if (requestError)
@@ -632,6 +673,7 @@ internal sealed class AwakeTray : ApplicationContext
             request?.Dispose();
             foreach (var turn in active.Values)
                 turn.Owner?.Dispose();
+            ClearPendingClaudeWork();
             tray.Dispose();
             idleIcon.Dispose();
             workingIcon.Dispose();
@@ -650,16 +692,19 @@ internal sealed class AwakeTray : ApplicationContext
 }
 
 internal sealed record HookSignal(string Agent, string Event, string Session, string? Turn, string? Subagent,
-    string? Prompt = null, string? Transcript = null)
+    string? Prompt = null, string? Transcript = null, ClaudePendingSnapshot? Pending = null, string? CancelledId = null)
 {
     public bool IsValid => Agent is "codex" or "claude"
         && Session?.Length is > 0 and <= 128
         && (Turn is null || Turn.Length <= 128)
         && (Prompt is null || Prompt.Length <= 1000)
         && (Transcript is null || Transcript.Length <= 1024)
+        && (Pending is null || Agent == "claude" && Event is ("Stop" or "SubagentStop") && Pending.IsValid)
+        && (CancelledId is null || Agent == "claude" && Event is ("CronDelete" or "TaskStop") && CancelledId.Length is > 0 and <= 64)
         && (Event is "SubagentStart" or "SubagentStop"
             ? Agent == "claude" && Subagent?.Length is > 0 and <= 128
-            : Subagent is null && Event is "UserPromptSubmit" or "Stop" or "StopFailure" or "Interrupt" or "SessionEnd");
+            : Subagent is null && (Event is "UserPromptSubmit" or "Stop" or "StopFailure" or "Interrupt" or "SessionEnd"
+                || Agent == "claude" && CancelledId is not null && Event is ("CronDelete" or "TaskStop")));
 }
 
 internal sealed class PowerRequest : IDisposable
