@@ -12,6 +12,9 @@ internal static class AgentSetup
     private const string RunName = "AgentAwake";
     private const string CreatedFile = "$file";
     private const string CreatedHookObject = "$hooks";
+    private static readonly string[] CodexEvents = ["UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"];
+    private static readonly string[] ClaudeEvents =
+        ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification", "SubagentStart", "SubagentStop"];
     private static string RunCommand => $"\"{Application.ExecutablePath}\"";
 
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerOptions.Default)
@@ -76,9 +79,6 @@ internal static class AgentSetup
 
     private static void Configure(bool codex, bool claude, bool autoStart)
     {
-        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string codexHome = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(profile, ".codex");
-        string claudeHome = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(profile, ".claude");
         // Remember which containers were created by this install so uninstall can keep
         // pre-existing empty groups and remove files that contain only our additions.
         string statePath = Path.Combine(AppContext.BaseDirectory, "registered-hooks.json");
@@ -86,10 +86,8 @@ internal static class AgentSetup
         var ownership = stateBefore is null ? new Dictionary<string, HashSet<string>>()
             : JsonSerializer.Deserialize<Dictionary<string, HashSet<string>>>(stateBefore)
                 ?? throw new JsonException("Expected hook ownership data.");
-        var codexChange = PrepareAgentChange(Path.Combine(codexHome, "hooks.json"), "codex", codex,
-            ["UserPromptSubmit", "Stop", "Interrupt", "SessionEnd"], ownership);
-        var claudeChange = PrepareAgentChange(Path.Combine(claudeHome, "settings.json"), "claude", claude,
-            ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "Notification", "SubagentStart", "SubagentStop"], ownership);
+        var codexChange = PrepareAgentChange(HookConfigPath("codex"), "codex", codex, CodexEvents, ownership);
+        var claudeChange = PrepareAgentChange(HookConfigPath("claude"), "claude", claude, ClaudeEvents, ownership);
         byte[]? stateAfter = ownership.Count == 0 ? null : JsonSerializer.SerializeToUtf8Bytes(ownership, WriteOptions);
         ConfigChange? stateChange = SameBytes(stateBefore, stateAfter) ? null : new(statePath, stateBefore, stateAfter);
         var pending = new[] { codexChange, claudeChange, stateChange };
@@ -129,6 +127,56 @@ internal static class AgentSetup
         }
     }
 
+    public static string[] MissingHooks(string agent)
+    {
+        string path = HookConfigPath(agent);
+        var hooks = ReadHookGroups(ReadBytes(path), path);
+        string command = HookCommand(agent);
+        string[] events = agent == "codex" ? CodexEvents : ClaudeEvents;
+        return events.Where(name =>
+        {
+            if (hooks[name] is null)
+                return true;
+            if (hooks[name] is not JsonArray groups)
+                throw new JsonException($"Expected an array for {name} in {path}.");
+            return !groups.OfType<JsonObject>()
+                .SelectMany(group => (group["hooks"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                .Any(handler => IsOurCommand(handler, command)
+                    && (agent != "codex" || handler["commandWindows"] is null
+                        || JsonNode.DeepEquals(handler["commandWindows"], handler["command"])));
+        }).ToArray();
+    }
+
+    public static bool HookScriptExists() => File.Exists(HookScriptPath);
+
+    private static string HookConfigPath(string agent)
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return agent == "codex"
+            ? Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(profile, ".codex"), "hooks.json")
+            : Path.Combine(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(profile, ".claude"), "settings.json");
+    }
+
+    private static string HookScriptPath => Path.Combine(AppContext.BaseDirectory, "Hook.ps1");
+
+    private static string HookCommand(string agent) =>
+        $"powershell.exe -NoProfile -NonInteractive -File \"{HookScriptPath.Replace('\\', '/')}\" {agent}";
+
+    private static JsonObject ParseConfig(byte[]? content, string path) => content is null ? new JsonObject()
+        : JsonNode.Parse(Encoding.UTF8.GetString(content).TrimStart('\uFEFF'),
+            documentOptions: new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip
+            }) as JsonObject ?? throw new JsonException($"Expected a JSON object in {path}.");
+
+    private static JsonObject ReadHookGroups(byte[]? content, string path)
+    {
+        var root = ParseConfig(content, path);
+        return !root.ContainsKey("hooks") ? new JsonObject()
+            : root["hooks"] as JsonObject ?? throw new JsonException($"Expected an object in the hooks property of {path}.");
+    }
+
     private static ConfigChange? PrepareAgentChange(string path, string agent, bool enabled, string[] events,
         Dictionary<string, HashSet<string>> ownership)
     {
@@ -147,13 +195,7 @@ internal static class AgentSetup
         HashSet<string> created)
     {
         byte[]? before = ReadBytes(path);
-        var root = before is null ? new JsonObject()
-            : JsonNode.Parse(Encoding.UTF8.GetString(before).TrimStart('\uFEFF'),
-                documentOptions: new JsonDocumentOptions
-                {
-                    AllowTrailingCommas = true,
-                    CommentHandling = JsonCommentHandling.Skip
-                }) as JsonObject ?? throw new JsonException($"Expected a JSON object in {path}.");
+        var root = ParseConfig(before, path);
 
         bool hadHooks = root.ContainsKey("hooks");
         var hooks = root["hooks"] as JsonObject;
@@ -163,8 +205,7 @@ internal static class AgentSetup
             return null;
         hooks ??= new JsonObject();
 
-        string script = Path.Combine(AppContext.BaseDirectory, "Hook.ps1").Replace('\\', '/');
-        string command = $"powershell.exe -NoProfile -NonInteractive -File \"{script}\" {agent}";
+        string command = HookCommand(agent);
         bool changed = false;
         foreach (string name in events)
         {

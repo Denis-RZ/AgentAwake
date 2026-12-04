@@ -15,20 +15,29 @@ internal static class DesktopMcp
         new("desktop_launch", "Launch a local Windows application on this hidden workspace. Requires an absolute path to an existing .exe.", """
             {"type":"object","properties":{"executable":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["executable"],"additionalProperties":false}
             """),
-        new("desktop_windows", "List only the windows owned by this workspace. Use the IDs returned here for inspection and screenshots.", """
+        new("desktop_windows", "List visible windows in this workspace, including untitled dialogs. ownerId links a dialog to its visible owner in the workspace.", """
             {"type":"object","properties":{},"additionalProperties":false}
             """),
         new("desktop_inspect", "Read a page of accessible controls in one owned window. Pass nextOffset to continue until it is null. Use element IDs from the current page only. Start again without an offset after an action.", """
             {"type":"object","properties":{"window":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["window"],"additionalProperties":false}
             """),
-        new("desktop_act", "Act on a control from the latest desktop_inspect result. Inspect again afterwards to verify the outcome.", """
-            {"type":"object","properties":{"window":{"type":"string"},"element":{"type":"integer","minimum":0},"action":{"enum":["invoke","toggle","set_value"]},"text":{"type":"string"}},"required":["window","element","action"],"additionalProperties":false}
+        new("desktop_act", "Act on a control from the latest desktop_inspect result. Select an item with canSelect, or expand/collapse a control with expandState. Inspect again to verify the outcome.", """
+            {"type":"object","properties":{"window":{"type":"string"},"element":{"type":"integer","minimum":0},"action":{"enum":["invoke","toggle","set_value","select","expand","collapse"]},"text":{"type":"string"}},"required":["window","element","action"],"additionalProperties":false}
             """),
         new("desktop_screenshot", "Capture one owned window as PNG. If the app returns a blank client area, use desktop_inspect to verify its state.", """
             {"type":"object","properties":{"window":{"type":"string"}},"required":["window"],"additionalProperties":false}
             """),
         new("desktop_click", "Post a left click to coordinates in a PNG of an owned window. x and y are relative to the screenshot. Inspect again to verify the result.", """
             {"type":"object","properties":{"window":{"type":"string"},"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0}},"required":["window","x","y"],"additionalProperties":false}
+            """),
+        new("desktop_drag", "Post a left-button drag from one screenshot-relative point to another in the same owned window. Inspect or capture the result afterwards.", """
+            {"type":"object","properties":{"window":{"type":"string"},"fromX":{"type":"integer","minimum":0},"fromY":{"type":"integer","minimum":0},"toX":{"type":"integer","minimum":0},"toY":{"type":"integer","minimum":0}},"required":["window","fromX","fromY","toX","toY"],"additionalProperties":false}
+            """),
+        new("desktop_scroll", "Post vertical mouse wheel input to a point relative to the screenshot. Positive notches scroll up, negative notches scroll down. Verify the resulting scroll position.", """
+            {"type":"object","properties":{"window":{"type":"string"},"x":{"type":"integer","minimum":0},"y":{"type":"integer","minimum":0},"notches":{"type":"integer","minimum":-10,"maximum":10,"not":{"const":0}}},"required":["window","x","y","notches"],"additionalProperties":false}
+            """),
+        new("desktop_key", "Post one navigation key to the focused control in an owned window. This uses window messages. Verify the result with inspection or a screenshot.", """
+            {"type":"object","properties":{"window":{"type":"string"},"key":{"enum":["Tab","Enter","Escape","Space","PageUp","PageDown","End","Home","Left","Up","Right","Down"]}},"required":["window","key"],"additionalProperties":false}
             """),
         new("desktop_reset", "Stop the applications launched in this workspace. Other workspaces and the user's desktop are unaffected.", """
             {"type":"object","properties":{},"additionalProperties":false}
@@ -162,6 +171,18 @@ internal static class DesktopMcp
             case "desktop_click":
                 workspace.Click(ReadString(arguments, "window"), arguments.GetProperty("x").GetInt32(),
                     arguments.GetProperty("y").GetInt32());
+                return Describe(new { sent = true });
+            case "desktop_drag":
+                workspace.Drag(ReadString(arguments, "window"), arguments.GetProperty("fromX").GetInt32(),
+                    arguments.GetProperty("fromY").GetInt32(), arguments.GetProperty("toX").GetInt32(),
+                    arguments.GetProperty("toY").GetInt32());
+                return Describe(new { sent = true });
+            case "desktop_scroll":
+                workspace.Scroll(ReadString(arguments, "window"), arguments.GetProperty("x").GetInt32(),
+                    arguments.GetProperty("y").GetInt32(), arguments.GetProperty("notches").GetInt32());
+                return Describe(new { sent = true });
+            case "desktop_key":
+                workspace.PressKey(ReadString(arguments, "window"), ReadString(arguments, "key"));
                 return Describe(new { sent = true });
             case "desktop_reset":
                 workspace.Reset();

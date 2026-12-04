@@ -53,6 +53,10 @@ Open a fresh agent session and try a prompt like this.
 
 For the underlying workflow, use `desktop_launch` with the absolute path to your test `.exe`, then `desktop_windows`, `desktop_inspect`, and `desktop_act`. It can take a PNG of a selected test window with `desktop_screenshot`. Use `desktop_click` for a coordinate click in that PNG and check the resulting screen or controls. Ask it to call `desktop_reset` after the test to stop its apps. Closing the MCP connection also stops the processes it launched.
 
+`desktop_windows` includes untitled windows. Use `ownerId` to identify a dialog attached to another window. To change a list selection, inspect the list or expand the drop-down with `desktop_act`, re-inspect, and call `select` on an item with `canSelect`. After the action, use `isSelected` on the item or `selectedItems` / `value` on the list to verify the result when the app exposes those properties.
+
+Use screenshot-relative coordinates for `desktop_drag` and `desktop_scroll`. A drag follows a straight line from the starting control. For vertical scrolling, positive `notches` scroll up and negative `notches` scroll down. Use `desktop_key` for one navigation key such as Tab, Enter, or Escape. These tools send window messages inside the workspace. Some controls rely on system input state and may ignore them. Verify the result with a fresh inspection or screenshot.
+
 For large windows, pass the `nextOffset` from `desktop_inspect` as `offset` to read the next page. Control IDs apply to the current page. Inspect again from the first page after an action.
 
 Each connection owns a Win32 desktop and a Windows job object for its app processes. Actions and captures require a window owned by that connection. The workspace runs under your Windows account, so its app processes have normal access to your files. It provides desktop separation for trusted local applications. Apps that require elevated privileges, physical keyboard or mouse input, or reuse an existing process on another desktop need a different test environment.
@@ -95,6 +99,10 @@ One is enough. For example, if you use Claude Code on Windows, select only **Cla
 ### Will AgentAwake keep my monitor on?
 
 By default, the display follows your Windows power plan. Choose **Keep the display on** in the tray menu when you need it. Windows limits system power requests on battery in Modern Standby. Closing the lid or manually selecting Sleep can still suspend the PC. [Microsoft power request documentation](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest)
+
+### How can I check the installation?
+
+Open **Installation status** in the tray menu. It shows the tray version, the versions of running Codex and Claude MCP servers in your Windows session, and the hook events missing from the local configuration. **Last hook events** shows whether AgentAwake has received events since it started.
 
 ### What does AgentAwake log?
 

@@ -11,6 +11,11 @@ internal sealed class HiddenWorkspace : IDisposable
 {
     internal const string DesktopPrefix = "AgentAwake-UI-";
     private const uint DesktopAccess = 0x00C3; // Read, create, enumerate and write desktop objects.
+    private const uint OwnerWindow = 4; // GW_OWNER
+    private const uint MouseMove = 0x0200, LeftButtonDown = 0x0201, LeftButtonUp = 0x0202, MouseWheel = 0x020A;
+    private const uint KeyDown = 0x0100, KeyUp = 0x0101;
+    private const uint LeftButtonHeld = 1;
+    private const int WheelDelta = 120;
     private const uint CreateSuspendedWithoutConsole = 0x08000004;
     private SafeFileHandle job;
     private readonly IntPtr originalDesktop;
@@ -103,8 +108,10 @@ internal sealed class HiddenWorkspace : IDisposable
                 return true;
             var title = new StringBuilder(512);
             Native.GetWindowText(handle, title, title.Capacity);
-            if (title.Length > 0)
-                result.Add(new WorkspaceWindow(handle.ToString("X"), title.ToString()));
+            var owner = Native.GetWindow(handle, OwnerWindow);
+            string? ownerId = owner != IntPtr.Zero && Native.IsWindowVisible(owner) && OwnsWindow(owner)
+                ? owner.ToString("X") : null;
+            result.Add(new WorkspaceWindow(handle.ToString("X"), title.ToString(), ownerId));
             return true;
         }, IntPtr.Zero);
         return result;
@@ -144,6 +151,16 @@ internal sealed class HiddenWorkspace : IDisposable
                     && !((ValuePattern)value).Current.IsReadOnly && !properties.IsPassword;
                 string? currentValue = value is ValuePattern pattern && !properties.IsPassword
                     ? pattern.Current.Value : null;
+                bool canSelect = element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selectionItem);
+                bool? isSelected = canSelect ? ((SelectionItemPattern)selectionItem).Current.IsSelected : null;
+                string? expandState = element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expansion)
+                    ? ((ExpandCollapsePattern)expansion).Current.ExpandCollapseState.ToString() : null;
+                string[]? selectedItems = !properties.IsPassword
+                    && element.TryGetCurrentPattern(SelectionPattern.Pattern, out var selection)
+                    ? ((SelectionPattern)selection).Current.GetSelection()
+                        .Where(item => OwnsProcess((uint)item.Current.ProcessId) && !item.Current.IsPassword)
+                        .Select(item => item.Current.Name).ToArray()
+                    : null;
                 result.Add(new
                 {
                     element = offset + elements.Count,
@@ -153,7 +170,11 @@ internal sealed class HiddenWorkspace : IDisposable
                     toggleState = canToggle ? ((TogglePattern)toggle).Current.ToggleState.ToString() : null,
                     canInvoke,
                     canToggle,
-                    canSetValue
+                    canSetValue,
+                    canSelect,
+                    isSelected,
+                    selectedItems,
+                    expandState
                 });
                 elements.Add(element);
             }
@@ -183,6 +204,15 @@ internal sealed class HiddenWorkspace : IDisposable
             case "toggle" when element.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle):
                 ((TogglePattern)toggle).Toggle();
                 break;
+            case "select" when element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection):
+                SelectItem((SelectionItemPattern)selection);
+                break;
+            case "expand" when element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var expand):
+                ((ExpandCollapsePattern)expand).Expand();
+                break;
+            case "collapse" when element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var collapse):
+                ((ExpandCollapsePattern)collapse).Collapse();
+                break;
             case "set_value" when text is not null && !element.Current.IsPassword
                 && element.TryGetCurrentPattern(ValuePattern.Pattern, out var value):
                 ((ValuePattern)value).SetValue(text);
@@ -193,38 +223,166 @@ internal sealed class HiddenWorkspace : IDisposable
         ClearInspection();
     }
 
+    private void SelectItem(SelectionItemPattern selection)
+    {
+        var container = selection.Current.SelectionContainer;
+        if (container?.Current.ControlType == ControlType.List)
+            container = TreeWalker.RawViewWalker.GetParent(container);
+
+        // The WinForms drop-down restores its previous value on collapse. Close it
+        // before selecting through the item's provider so the new value persists.
+        if (container is not null && container.Current.ControlType == ControlType.ComboBox
+            && container.Current.FrameworkId == "WinForm"
+            && OwnsProcess((uint)container.Current.ProcessId)
+            && container.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var pattern)
+            && ((ExpandCollapsePattern)pattern).Current.ExpandCollapseState == ExpandCollapseState.Expanded)
+        {
+            ClearInspection();
+            ((ExpandCollapsePattern)pattern).Collapse();
+        }
+
+        selection.Select();
+    }
+
     public void Click(string windowId, int x, int y)
     {
-        var target = ResolveWindow(windowId);
-        using var dpi = new WindowDpiScope(target);
-        if (!Native.GetWindowRect(target, out var frame))
-            throw Error();
-        if (x < 0 || y < 0 || x >= frame.Right - frame.Left || y >= frame.Bottom - frame.Top)
-            throw new ArgumentException("The coordinates must be inside the captured window.");
+        var window = ResolveWindow(windowId);
+        using var dpi = new WindowDpiScope(window);
+        var (target, client) = FindPointerTarget(window, ScreenshotPoint(window, x, y));
+        var position = PackPoint(client);
+        ClearInspection();
+        PostInput(target, LeftButtonDown, LeftButtonHeld, position);
+        PostInput(target, LeftButtonUp, 0, position);
+    }
 
-        var screen = new Native.NativePoint { X = frame.Left + x, Y = frame.Top + y };
-        var client = screen;
+    public void Drag(string windowId, int fromX, int fromY, int toX, int toY)
+    {
+        const int steps = 8;
+        var window = ResolveWindow(windowId);
+        using var dpi = new WindowDpiScope(window);
+        var (target, start) = FindPointerTarget(window, ScreenshotPoint(window, fromX, fromY));
+        var endScreen = ScreenshotPoint(window, toX, toY);
+        RequireClientPoint(window, ToClientPoint(window, endScreen));
+        var end = ToClientPoint(target, endScreen);
+        var endPosition = PackPoint(end);
+
+        ClearInspection();
+        PostInput(target, LeftButtonDown, LeftButtonHeld, PackPoint(start));
+        try
+        {
+            // Keep sending to the starting control, just as a captured drag does.
+            for (int step = 1; step <= steps; step++)
+            {
+                var point = new Native.NativePoint
+                {
+                    X = start.X + (end.X - start.X) * step / steps,
+                    Y = start.Y + (end.Y - start.Y) * step / steps
+                };
+                PostInput(target, MouseMove, LeftButtonHeld, PackPoint(point));
+            }
+        }
+        finally
+        {
+            if (OwnsWindow(target))
+                PostInput(target, LeftButtonUp, 0, endPosition);
+        }
+    }
+
+    public void Scroll(string windowId, int x, int y, int notches)
+    {
+        if (notches == 0 || notches is < -10 or > 10)
+            throw new ArgumentException("Use between -10 and 10 nonzero wheel notches.");
+        var window = ResolveWindow(windowId);
+        using var dpi = new WindowDpiScope(window);
+        var screen = ScreenshotPoint(window, x, y);
+        var (target, _) = FindPointerTarget(window, screen);
+        var position = PackPoint(screen); // Wheel messages use screen coordinates.
+        uint delta = (uint)(ushort)(short)(Math.Sign(notches) * WheelDelta) << 16;
+        ClearInspection();
+        for (int step = 0; step < Math.Abs(notches); step++)
+            PostInput(target, MouseWheel, delta, position);
+    }
+
+    public void PressKey(string windowId, string key)
+    {
+        uint code = key switch
+        {
+            "Tab" => 0x09, "Enter" => 0x0D, "Escape" => 0x1B, "Space" => 0x20,
+            "PageUp" => 0x21, "PageDown" => 0x22, "End" => 0x23, "Home" => 0x24,
+            "Left" => 0x25, "Up" => 0x26, "Right" => 0x27, "Down" => 0x28,
+            _ => throw new ArgumentException("Use a key listed by desktop_key.")
+        };
+        var window = ResolveWindow(windowId);
+        uint thread = Native.GetWindowThreadProcessId(window, out _);
+        var info = new Native.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Native.GuiThreadInfo>() };
+        if (thread == 0 || !Native.GetGUIThreadInfo(thread, ref info))
+            throw new InvalidOperationException("Could not read the selected window's keyboard focus.");
+        var target = info.Focus == IntPtr.Zero ? window : info.Focus;
+        if (target != window && !Native.IsChild(window, target))
+            throw new InvalidOperationException("Keyboard focus is in a different window. Select that window first.");
+
+        const uint scanCodeWithPrefix = 4; // MAPVK_VK_TO_VSC_EX
+        uint scan = Native.MapVirtualKey(code, scanCodeWithPrefix);
+        uint flags = 1 | ((scan & 0xff) << 16);
+        if ((scan & 0xff00) == 0xe000)
+            flags |= 1u << 24;
+
+        ClearInspection();
+        PostInput(target, KeyDown, code, new IntPtr(unchecked((int)flags)));
+        PostInput(target, KeyUp, code, new IntPtr(unchecked((int)(flags | 0xc0000000))));
+    }
+
+    private (IntPtr Target, Native.NativePoint Client) FindPointerTarget(IntPtr target, Native.NativePoint screen)
+    {
         while (true)
         {
-            client = screen;
-            if (!Native.ScreenToClient(target, ref client) || !Native.GetClientRect(target, out var bounds)
-                || client.X < 0 || client.Y < 0 || client.X >= bounds.Right || client.Y >= bounds.Bottom)
-                throw new ArgumentException("Click within the window's client area.");
+            var client = ToClientPoint(target, screen);
+            RequireClientPoint(target, client);
             var child = Native.ChildWindowFromPointEx(target, client, 7);
             if (child == IntPtr.Zero || child == target)
-                break;
+                return (target, client);
             if (!OwnsWindow(child))
                 throw new InvalidOperationException("The selected control is outside this workspace.");
             target = child;
         }
+    }
 
-        var position = new IntPtr((client.Y << 16) | (client.X & 0xffff));
+    private static Native.NativePoint ScreenshotPoint(IntPtr window, int x, int y)
+    {
+        if (!Native.GetWindowRect(window, out var frame))
+            throw Error();
+        if (x < 0 || y < 0 || x >= frame.Right - frame.Left || y >= frame.Bottom - frame.Top)
+            throw new ArgumentException("The coordinates must be inside the captured window.");
+        return new Native.NativePoint { X = frame.Left + x, Y = frame.Top + y };
+    }
+
+    private static Native.NativePoint ToClientPoint(IntPtr target, Native.NativePoint screen)
+    {
+        if (!Native.ScreenToClient(target, ref screen))
+            throw new InvalidOperationException("Could not translate the pointer coordinates.");
+        return screen;
+    }
+
+    private static void RequireClientPoint(IntPtr target, Native.NativePoint client)
+    {
+        if (!Native.GetClientRect(target, out var bounds)
+            || client.X < 0 || client.Y < 0 || client.X >= bounds.Right || client.Y >= bounds.Bottom)
+            throw new ArgumentException("Use coordinates within the window's client area.");
+    }
+
+    private static IntPtr PackPoint(Native.NativePoint point)
+    {
+        if (point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue)
+            throw new ArgumentException("The pointer coordinates exceed the Windows message range.");
+        return new IntPtr((point.Y << 16) | (point.X & 0xffff));
+    }
+
+    private void PostInput(IntPtr target, uint message, uint state, IntPtr data)
+    {
         if (!OwnsWindow(target))
             throw new InvalidOperationException("The selected control no longer belongs to this workspace.");
-        if (!Native.PostMessage(target, 0x0201, new UIntPtr(1), position)
-            || !Native.PostMessage(target, 0x0202, UIntPtr.Zero, position))
+        if (!Native.PostMessage(target, message, new UIntPtr(state), data))
             throw Error();
-        ClearInspection();
     }
 
     public byte[] Screenshot(string windowId)
@@ -322,7 +480,7 @@ internal sealed class HiddenWorkspace : IDisposable
 
     private static Win32Exception Error() => new(Marshal.GetLastWin32Error());
 
-    public sealed record WorkspaceWindow(string Id, string Title);
+    public sealed record WorkspaceWindow(string Id, string Title, string? OwnerId);
 
     private readonly struct WindowDpiScope(IntPtr window) : IDisposable
     {
@@ -365,6 +523,14 @@ internal sealed class HiddenWorkspace : IDisposable
         public struct NativePoint { public int X, Y; }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct GuiThreadInfo
+        {
+            public uint Size, Flags;
+            public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            public Rect CaretRect;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct BasicLimits
         {
             public long ProcessUserTime, JobUserTime;
@@ -399,10 +565,18 @@ internal sealed class HiddenWorkspace : IDisposable
         public static extern bool EnumDesktopWindows(IntPtr desktop, WindowCallback callback, IntPtr parameter);
         [DllImport("user32.dll")]
         public static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr window, uint command);
         [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)]
         public static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+        [DllImport("user32.dll")]
+        public static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+        [DllImport("user32.dll")]
+        public static extern bool IsChild(IntPtr parent, IntPtr child);
+        [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+        public static extern uint MapVirtualKey(uint code, uint mapType);
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool GetWindowRect(IntPtr window, out Rect rectangle);
         [DllImport("user32.dll")]

@@ -1,6 +1,8 @@
 using System.IO;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -51,6 +53,7 @@ internal sealed class AwakeTray : ApplicationContext
     private readonly ToolStripMenuItem desktops = new() { Enabled = false, Visible = false };
     private readonly ToolStripMenuItem agents;
     private readonly ToolStripMenuItem hookStatus;
+    private readonly ToolStripMenuItem installation;
     private readonly Bitmap workingDot;
     private readonly Bitmap idleDot;
     private readonly ToolStripMenuItem display;
@@ -69,10 +72,13 @@ internal sealed class AwakeTray : ApplicationContext
         allowSleep = new ToolStripMenuItem(text.AllowSleep);
         agents = new ToolStripMenuItem(text.Agents);
         hookStatus = new ToolStripMenuItem(text.HookStatus);
+        installation = new ToolStripMenuItem(text.Installation);
+        installation.DropDownItems.Add(Info(text.Installation));
+        installation.DropDownOpening += (_, _) => RefreshInstallation();
         workingDot = workingIcon.ToBitmap();
         idleDot = idleIcon.ToBitmap();
         _ = dispatch.Handle;
-        menu.Items.AddRange([status, agents, hookStatus, desktops, new ToolStripSeparator(), autoStart, display, allowSleep,
+        menu.Items.AddRange([status, agents, hookStatus, installation, desktops, new ToolStripSeparator(), autoStart, display, allowSleep,
             new ToolStripMenuItem(text.Exit, null, (_, _) => ExitThread())]);
         tray = new NotifyIcon { ContextMenuStrip = menu, Icon = idleIcon, Visible = true };
         tray.BalloonTipShown += (_, _) => Log("Windows displayed a task-start notification");
@@ -116,6 +122,73 @@ internal sealed class AwakeTray : ApplicationContext
                 ? received.ToString("g") : text.NoHookEvents;
             hookStatus.DropDownItems.Add(Info($"{AgentName(agent)} — {state}"));
         }
+    }
+
+    private void RefreshInstallation()
+    {
+        foreach (var item in installation.DropDownItems.Cast<ToolStripItem>().ToArray())
+            item.Dispose();
+
+        string? trayVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3);
+        installation.DropDownItems.Add(Info(string.Format(text.TrayVersion, trayVersion)));
+        if (!AgentSetup.HookScriptExists())
+            installation.DropDownItems.Add(Info(string.Format(text.MissingHooks, "Hook.ps1")));
+
+        var servers = RunningMcpVersions();
+        foreach (string agent in new[] { "codex", "claude" })
+        {
+            string title = AgentName(agent);
+            var versions = servers[agent].Distinct().ToArray();
+            string mcp = versions.Length == 0 ? text.McpNotRunning : string.Join(", ", versions);
+            if (trayVersion is not null && versions.Any(version =>
+                version != text.CheckUnavailable && version != trayVersion))
+                mcp += $" ({text.McpVersionMismatch})";
+            installation.DropDownItems.Add(Info($"{title} MCP ? {mcp}"));
+
+            string hooks;
+            try
+            {
+                string[] missing = AgentSetup.MissingHooks(agent);
+                hooks = missing.Length == 0 ? text.HooksRegistered
+                    : string.Format(text.MissingHooks, string.Join(", ", missing));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+                or System.Security.SecurityException or ArgumentException)
+            {
+                hooks = text.CheckUnavailable;
+            }
+            installation.DropDownItems.Add(Info($"{title} ? {hooks}"));
+        }
+    }
+
+    private ILookup<string, string> RunningMcpVersions()
+    {
+        using var current = Process.GetCurrentProcess();
+        int session = current.SessionId;
+        var servers = new List<(string Agent, string Version)>();
+        foreach (var process in Process.GetProcessesByName(current.ProcessName))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id == current.Id || process.SessionId != session)
+                        continue;
+                    string command = ProcessTable.CommandLine(process.Id) ?? "";
+                    var match = Regex.Match(command, """\s"?--desktop-mcp"?\s+"?(codex|claude)"?\s*$""");
+                    if (!match.Success)
+                        continue;
+                    string version = process.MainModule?.FileVersionInfo.ProductVersion?.Split('+')[0]
+                        ?? text.CheckUnavailable;
+                    servers.Add((match.Groups[1].Value, version));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+                {
+                    // A server can disconnect between process enumeration and reading its metadata.
+                }
+            }
+        }
+        return servers.ToLookup(server => server.Agent, server => server.Version);
     }
 
     private void ToggleAutoStart()

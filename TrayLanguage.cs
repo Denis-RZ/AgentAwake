@@ -33,7 +33,14 @@ internal sealed record TrayLanguage(
     string KillFailed,
     string TaskStartedWith,
     string HookStatus,
-    string NoHookEvents)
+    string NoHookEvents,
+    string Installation,
+    string TrayVersion,
+    string McpNotRunning,
+    string McpVersionMismatch,
+    string HooksRegistered,
+    string MissingHooks,
+    string CheckUnavailable)
 {
     private static readonly TrayLanguage English = new(
         KeepDisplay: "Keep the display on",
@@ -67,7 +74,14 @@ internal sealed record TrayLanguage(
         KillFailed: "The process could not be ended. It may have already exited.",
         TaskStartedWith: "{0} started a task: {1}",
         HookStatus: "Last hook events",
-        NoHookEvents: "none since startup");
+        NoHookEvents: "none since startup",
+        Installation: "Installation status",
+        TrayVersion: "Tray version {0}",
+        McpNotRunning: "no running server",
+        McpVersionMismatch: "different from tray",
+        HooksRegistered: "hooks registered",
+        MissingHooks: "missing {0}",
+        CheckUnavailable: "could not check");
 
     private static readonly TrayLanguage Russian = new(
         KeepDisplay: "Оставлять экран включённым",
@@ -101,7 +115,14 @@ internal sealed record TrayLanguage(
         KillFailed: "Не удалось завершить процесс. Возможно, он уже закрылся.",
         TaskStartedWith: "{0} начал задачу: {1}",
         HookStatus: "Последние события хуков",
-        NoHookEvents: "с запуска событий не было");
+        NoHookEvents: "с запуска событий не было",
+        Installation: "Состояние установки",
+        TrayVersion: "Версия трея {0}",
+        McpNotRunning: "сервер не запущен",
+        McpVersionMismatch: "отличается от трея",
+        HooksRegistered: "хуки зарегистрированы",
+        MissingHooks: "отсутствуют {0}",
+        CheckUnavailable: "не удалось проверить");
 
     private static readonly TrayLanguage ChineseSimplified = new(
         KeepDisplay: "保持屏幕常亮",
@@ -135,7 +156,14 @@ internal sealed record TrayLanguage(
         KillFailed: "无法结束该进程，它可能已经退出。",
         TaskStartedWith: "{0} 开始了一项任务：{1}",
         HookStatus: "最近的钩子事件",
-        NoHookEvents: "启动以来无事件");
+        NoHookEvents: "启动以来无事件",
+        Installation: "安装状态",
+        TrayVersion: "托盘版本 {0}",
+        McpNotRunning: "服务器未运行",
+        McpVersionMismatch: "与托盘版本不同",
+        HooksRegistered: "钩子已注册",
+        MissingHooks: "缺少 {0}",
+        CheckUnavailable: "无法检查");
 
     private static readonly TrayLanguage ChineseTraditional = new(
         KeepDisplay: "保持螢幕開啟",
@@ -169,7 +197,14 @@ internal sealed record TrayLanguage(
         KillFailed: "無法結束該處理程序，它可能已經結束。",
         TaskStartedWith: "{0} 開始了一項工作：{1}",
         HookStatus: "最近的掛鉤事件",
-        NoHookEvents: "啟動以來無事件");
+        NoHookEvents: "啟動以來無事件",
+        Installation: "安裝狀態",
+        TrayVersion: "系統匣版本 {0}",
+        McpNotRunning: "伺服器未執行",
+        McpVersionMismatch: "與系統匣版本不同",
+        HooksRegistered: "掛鉤已註冊",
+        MissingHooks: "缺少 {0}",
+        CheckUnavailable: "無法檢查");
 
     public static TrayLanguage ForWindowsDisplayLanguage()
     {
