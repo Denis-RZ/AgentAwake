@@ -1,10 +1,10 @@
-# AgentAwake for Windows — Background GUI testing for Codex and Claude Code
+# AgentAwake — Background GUI Testing for Codex and Claude Code on Windows
 
-AgentAwake is an **MCP server for background GUI testing on Windows 11 Home x64** with **Codex and Claude Code**. Each MCP connection gets a hidden desktop without Remote Desktop (RDP) setup. Launch and test a Windows app while you keep using your own mouse, keyboard, and windows.
+AgentAwake is a local **MCP server for background GUI testing on Windows 11 Home x64** with **Codex and Claude Code**. It provides background computer use for desktop app testing with screenshots, Windows UI Automation, and window-scoped mouse and keyboard actions. Each MCP connection gets a hidden desktop without RDP, so you can keep using your own screen and input.
 
 AgentAwake also keeps Windows awake during agent work and scheduled Claude checks.
 
-**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
+**[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/agentawake-windows-mcp/releases/latest)** · [MCP setup for Codex and Claude Code](#run-desktop-ui-tests-in-the-background)
 
 ![AgentAwake launches Export Settings, sets a folder, invokes Save, and verifies the result on a hidden Windows desktop](docs/screenshots/background-gui-test.gif)
 
@@ -12,7 +12,7 @@ AgentAwake also keeps Windows awake during agent work and scheduled Claude check
 
 ## Install on Windows 11
 
-1. Download `AgentAwake-Setup-…-x64.exe` from [GitHub Releases](https://github.com/Denis-RZ/AgentAwake/releases/latest). The installer includes the .NET Desktop runtime and installs for the current Windows user.
+1. Download `AgentAwake-Setup-…-x64.exe` from [GitHub Releases](https://github.com/Denis-RZ/agentawake-windows-mcp/releases/latest). The installer includes the .NET Desktop runtime and installs for the current Windows user.
 2. Select **Claude Code**, **Codex**, or both. Choose whether AgentAwake should start when you sign in to Windows.
 3. For Codex, open `/hooks` in a local Codex CLI and review the AgentAwake commands if prompted. Start a new agent session to load the hooks. [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks)
 4. Look for AgentAwake near the Windows clock. If Windows hides the icon, open the **^** tray overflow menu.
@@ -23,7 +23,15 @@ For an upgrade, finish any active AgentAwake desktop tests first. Keep **Claude 
 
 ## Run desktop UI tests in the background
 
-Register the server with each client you use. The path below is the default installer location.
+| MCP setting | Value |
+| --- | --- |
+| Server name | `agentawake-desktop` |
+| Transport | Local `stdio` |
+| Launch | `AgentAwake.exe --desktop-mcp codex` or `AgentAwake.exe --desktop-mcp claude` |
+| Main tools | `desktop_launch`, `desktop_windows`, `desktop_inspect`, `desktop_screenshot`, `desktop_act`, `desktop_wait`, `desktop_reset` |
+| Agent instructions | [AgentAwake desktop skill](skills/agentawake-desktop/SKILL.md) |
+
+Register the server with the client you use. The path below is the default installer location.
 
 ```powershell
 $exe = "$env:LOCALAPPDATA\Programs\AgentAwake\AgentAwake.exe"
