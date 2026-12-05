@@ -1,14 +1,14 @@
 # AgentAwake for Windows — Background GUI testing for Codex and Claude Code
 
-Test native Windows apps with **Codex or Claude Code** while you keep using your own mouse, keyboard, and windows. AgentAwake gives each MCP connection its own hidden desktop. It runs on **Windows 11 Home x64** and needs no Remote Desktop (RDP) setup.
+AgentAwake is an **MCP server for background GUI testing on Windows 11 Home x64** with **Codex and Claude Code**. Each MCP connection gets a hidden desktop without Remote Desktop (RDP) setup. Launch and test a Windows app while you keep using your own mouse, keyboard, and windows.
 
-Launch your test executable, inspect its controls, change a setting, and capture the result. You can run two agent sessions in parallel on separate desktops.
+AgentAwake also keeps Windows awake during agent work and scheduled Claude checks.
 
 **[Download AgentAwake for Windows 11 x64](https://github.com/Denis-RZ/AgentAwake/releases/latest)** · [Connect Codex or Claude Code](#run-desktop-ui-tests-in-the-background)
 
 ![AgentAwake launches Export Settings, sets a folder, invokes Save, and verifies the result on a hidden Windows desktop](docs/screenshots/background-gui-test.gif)
 
-*Captured through the Codex MCP connection on Windows 11 Home. The demo uses only a sample WinForms app and test data.*
+*In this WinForms demo, Codex changes the export folder, saves it, and verifies the result through AgentAwake.*
 
 ## Install on Windows 11
 
@@ -91,9 +91,9 @@ The comparison follows the projects' documented setup and input behavior. AgentA
 
 AgentAwake can also keep Windows awake during tracked coding tasks, including Claude Code subagents. Task-start notifications name the agent, and the tray shows active agents and open hidden desktops. When Claude reports a running monitor, background work, or a scheduled check in its hooks, AgentAwake shows that state and holds a system power request between turns. During this wait the display follows the Windows power plan. Windows can sleep according to that plan after the pending work clears and the 15-minute task cooldown has elapsed.
 
-![AgentAwake tray menu showing Claude Code and Codex active and two hidden desktops open](docs/screenshots/tray-parallel-agents.png)
+![AgentAwake 1.6.0 tray menu showing Monitoring and Check scheduled](docs/screenshots/tray-claude-monitoring.png)
 
-*Tray preview during a two-workspace test, with both agent activity states enabled for the demo.*
+*AgentAwake 1.6.0 showing a sample Claude monitor and a scheduled check.*
 
 | Icon | Meaning |
 | --- | --- |
